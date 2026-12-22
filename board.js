@@ -63,7 +63,7 @@ async function mediaEl(gameId, m, opts = {}) {
   const url = await mediaUrl(gameId, m.file);
   if (!url) { const d = document.createElement('div'); d.className = 'sub'; d.textContent = '(media missing)'; return { node: d }; }
   if (m.type === 'image') { const im = new Image(); im.src = url; return { node: im }; }
-  if (m.type === 'video') { const v = document.createElement('video'); v.playsInline = true; v.src = url; v.loop = !!(m.loop || opts.loop); v.muted = !!opts.muted; return { node: v, el: v }; }
+  if (m.type === 'video') { const v = document.createElement('video'); v.playsInline = true; v.src = url; v.loop = !!(m.loop || opts.loop); v.muted = !!(m.muted || opts.muted); return { node: v, el: v }; }
   const a = new Audio(url); a.loop = !!m.loop;
   return { node: eqFor(a), el: a };
 }

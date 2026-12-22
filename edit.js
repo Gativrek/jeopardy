@@ -225,7 +225,7 @@ async function renderForm() {
   for (const k of ['media', 'music', 'answerMedia']) if (q[k]) {
     const url = await mediaUrl(q[k].file), t = q[k].type, box = $('#prev_' + k); if (!box) continue;
     box.innerHTML = !url ? '<p class="mute small">Media file missing.</p>'
-      : t === 'image' ? `<img src="${url}">` : t === 'video' ? `<video src="${url}" controls></video>` : `<audio src="${url}" controls></audio>`;
+      : t === 'image' ? `<img src="${url}">` : t === 'video' ? `<video src="${url}" controls ${q[k].muted ? 'muted' : ''}></video>` : `<audio src="${url}" controls></audio>`;
   }
 }
 // media picker for a clue field ('media' or 'answerMedia')
@@ -235,7 +235,8 @@ function mediaHTML(q, k, label, accept = 'image/*,video/*,audio/*') {
     <div class="row"><input type="file" id="file_${k}" accept="${accept}" class="hidden">
       <button class="sm" id="pick_${k}">${m ? 'Replace' : 'Add'}</button>
       ${m ? `<span class="small mute grow">${esc(m.name || m.file)} (${m.type})</span><button class="sm bad" id="rm_${k}">Remove</button>` : ''}</div>
-    ${m && m.type !== 'image' ? `<label class="inline" style="margin-top:.5rem"><input type="checkbox" id="loop_${k}" ${m.loop ? 'checked' : ''}> Loop ${m.type}</label>` : ''}
+    ${m && m.type !== 'image' ? `<div class="row" style="margin-top:.5rem"><label class="inline"><input type="checkbox" id="loop_${k}" ${m.loop ? 'checked' : ''}> Loop ${m.type}</label>
+      ${m.type === 'video' ? `<label class="inline"><input type="checkbox" id="mute_${k}" ${m.muted ? 'checked' : ''}> Mute video sound</label>` : ''}</div>` : ''}
     <div class="preview" id="prev_${k}"></div>`;
 }
 function bindMedia(q, k) {
@@ -254,6 +255,7 @@ function bindMedia(q, k) {
   };
   const rm = $('#rm_' + k); if (rm) rm.onclick = () => { q[k] = null; changed(); renderRound(); renderForm(); };
   const lp = $('#loop_' + k); if (lp) lp.onchange = () => { q[k].loop = lp.checked; changed(); };
+  const mt = $('#mute_' + k); if (mt) mt.onchange = () => { q[k].muted = mt.checked; changed(); renderForm(); };
 }
 
 /* ---------------- boot ---------------- */
