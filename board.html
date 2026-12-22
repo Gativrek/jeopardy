@@ -36,7 +36,9 @@
   .card .head .val { color: var(--gold); margin-left: 24px; }
   .card .text { font-family: var(--serif); text-transform: uppercase; text-align: center; line-height: 1.35; text-shadow: 4px 4px 0 #000; width: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; }
   .card .media { display: flex; align-items: center; justify-content: center; width: 100%; margin-bottom: 26px; flex: none; }
-  .card .media img, .card .media video { max-width: 100%; max-height: 440px; border-radius: 8px; box-shadow: 0 10px 40px #0008; background: #000; }
+  .card .media img, .card .media video { max-width: 100%; max-height: 440px; border-radius: 8px; }
+  .card .media video { box-shadow: 0 10px 40px #0008; background: #000; }
+  /* images get no backing, so transparent PNGs (e.g. silhouettes) show against the blue */
   .card.mediaonly .media img, .card.mediaonly .media video { max-height: 640px; }
   .card.nomedia .media { display: none; }
   .card .ans { margin-top: 26px; padding: 14px 40px; background: #000a; border: 3px solid var(--gold); border-radius: 12px; color: var(--gold); font-family: var(--serif); font-size: 46px; text-transform: uppercase; text-align: center; animation: pop .3s ease-out; }
@@ -48,6 +50,12 @@
   .timer { position: absolute; left: 120px; right: 120px; bottom: 18px; height: 12px; background: #0005; border-radius: 6px; overflow: hidden; }
   .timer i { display: block; height: 100%; width: 0; background: #ff4d4d; margin: 0 auto; }
   .hidden { display: none !important; }
+  .apbadge { font-size: 46px; color: var(--gold); margin-top: 10px; text-shadow: 3px 3px 0 #000; }
+  .card.results .media, .card.results .text { display: none !important; }
+  .apres { width: 100%; max-width: 1400px; margin-top: 24px; font-size: 40px; display: grid; gap: 8px; }
+  .apres div { display: grid; grid-template-columns: 1fr 1.6fr 220px; gap: 24px; background: #0006; padding: 8px 22px; border-radius: 10px; text-shadow: 2px 2px 0 #000; align-items: center; }
+  .apres .r { font-family: var(--serif); font-size: 32px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .apres .d { text-align: right; }
 
   /* audio visual */
   .eq { display: flex; gap: 14px; align-items: flex-end; height: 220px; }

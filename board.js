@@ -49,6 +49,8 @@ function viewId(s) {
     case 'board': return 'board';
     case 'clue': case 'dd_clue': return 'clue-' + s.clue.key;
     case 'dd_wager': return 'dd-' + s.clue.key;
+    case 'ap_wager': return 'apw-' + s.clue.key;
+    case 'ap_clue': case 'ap_judge': return 'clue-' + s.clue.key;
     case 'final_cat': return 'fcat';
     case 'final_clue': return 'fclue';
     case 'final_judge': return 'fjudge';
@@ -63,6 +65,12 @@ function build(s) {
   if (s.phase === 'board') return buildBoard(s);
   if (s.phase === 'dd_wager') { M.innerHTML = `<div class="card"><div class="dd">DAILY<br>DOUBLE</div><div class="sub" id="ddsub"></div></div>`; return; }
   if (s.phase === 'clue' || s.phase === 'dd_clue') return buildClue(s, s.clue, `${s.clue.catImage ? `<img class="hcat" data-file="${esc(s.clue.catImage)}" alt="">` : `<span>${esc(s.clue.cat)}</span>`}<span class="val">${s.clue.dd ? 'DAILY DOUBLE' : fmt(s.clue.value)}</span>`);
+  if (s.phase === 'ap_wager') {
+    M.innerHTML = `<div class="card"><div class="big">EVERYONE PLAYS</div><div class="fcat" id="apcat"></div><div class="apbadge">Wager up to ${fmt(s.ap.max)}</div><div class="sub" id="apsub"></div></div>`;
+    if (s.clue.catImage) { $('#apcat').innerHTML = `<img class="hcat" data-file="${esc(s.clue.catImage)}" alt="" style="height:160px">`; loadImgs(M, s.gameId); } else $('#apcat').textContent = s.clue.cat;
+    return;
+  }
+  if (s.phase === 'ap_clue' || s.phase === 'ap_judge') return buildClue(s, s.clue, `${s.clue.catImage ? `<img class="hcat" data-file="${esc(s.clue.catImage)}" alt="">` : `<span>${esc(s.clue.cat)}</span>`}<span class="val">EVERYONE PLAYS</span>`);
   if (s.phase === 'final_cat') { M.innerHTML = `<div class="card"><div class="big">FINAL JEOPARDY</div><div class="fcat" id="fcatT"></div><div class="sub" id="fsub"></div></div>`; $('#fcatT').textContent = s.final.category; return; }
   if (s.phase === 'final_clue') return buildClue(s, s.final.clue, `<span>FINAL JEOPARDY</span><span class="val">${esc(s.final.category)}</span>`);
   if (s.phase === 'final_judge') { M.innerHTML = `<div class="card"><div class="head">FINAL JEOPARDY &middot; ${esc(s.final.category)}</div><div class="jname" id="jn"></div><div class="jresp" id="jr"></div><div class="jwager" id="jw"></div><div class="ans hidden" id="ans"></div></div>`; return; }
@@ -100,6 +108,7 @@ function buildClue(s, clue, head) {
     <div class="media" id="med"></div>
     <div class="text" id="ctext"></div>
     <div class="ans hidden" id="ans"></div>
+    <div class="apres hidden" id="apres"></div>
     <div class="who hidden" id="who"></div>
     <div class="timer hidden" id="tbar"><i></i></div></div>`;
   loadImgs(M, s.gameId);
@@ -123,6 +132,7 @@ async function loadMedia(s, key, m) {
     el.addEventListener('pause', () => eq.classList.remove('on'));
     el.addEventListener('ended', () => eq.classList.remove('on'));
   }
+  el.loop = !!m.loop;
   B.media = el; B.mediaKey = key;
   if (s.autoplay) el.play().catch(() => {});
 }
@@ -141,6 +151,14 @@ function update(s) {
     }
     const who = $('#who'), name = s.phase === 'clue' ? s.buzz.winnerName : s.phase === 'dd_clue' ? s.dd?.name : null;
     if (who) { who.classList.toggle('hidden', !name || !!ans); who.textContent = name || ''; }
+  }
+  if (s.phase === 'ap_wager') $('#apsub').textContent = `${s.ap.playing} of ${s.ap.total} in`;
+  const ar = $('#apres');
+  if (ar) {
+    const res = s.ap && s.ap.showResults ? s.ap.results : null;
+    card.classList.toggle('results', !!res); ar.classList.toggle('hidden', !res);
+    const html = res ? (res.length ? res.map(r => `<div><span>${esc(r.name)}</span><span class="r">${esc(r.answer || '(blank)')}</span><span class="d ${r.delta > 0 ? 'ok' : r.delta < 0 ? 'bad' : ''}">${r.delta == null ? '' : (r.delta > 0 ? '+' : '') + fmt(r.delta)}</span></div>`).join('') : '<div><span>Nobody played</span></div>') : '';
+    if (ar.innerHTML !== html) ar.innerHTML = html;
   }
   if (s.phase === 'dd_wager') $('#ddsub').innerHTML = `<b>${esc(s.dd.name)}</b>${s.dd.wager != null ? `<br>wagers ${fmt(s.dd.wager)}` : ''}`;
   if (s.phase === 'final_cat') $('#fsub').textContent = s.final.open === 'wager' ? `Wagers in: ${s.final.wagersIn} of ${s.final.eligible}` : '';
@@ -168,7 +186,7 @@ function renderScores(s) {
 function sounds(p, s) {
   if (!s) return;
   if (s.phase === 'clue' && s.buzz.winner && (!p || p.buzz?.winner !== s.buzz.winner || p.clue?.key !== s.clue?.key)) play('buzz');
-  if (s.phase === 'dd_wager' && p?.phase !== 'dd_wager') play('dd');
+  if ((s.phase === 'dd_wager' && p?.phase !== 'dd_wager') || (s.phase === 'ap_wager' && p?.phase !== 'ap_wager')) play('dd');
   if (s.buzz?.timeUp && !p?.buzz?.timeUp) play('timeup');
   if (s.result && JSON.stringify(s.result) !== JSON.stringify(p?.result) && s.result.delta) play(s.result.delta > 0 ? 'good' : 'bad');
   if (s.phase === 'final_judge' && p?.phase === 'final_judge' && s.final.reveal?.correct != null && p.final.reveal?.correct == null) play(s.final.reveal.correct ? 'good' : 'bad');

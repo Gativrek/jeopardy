@@ -102,7 +102,7 @@ function render() {
   const sc = $('#score'); sc.textContent = fmt(v.me.score); sc.className = 'score' + (v.me.score < 0 ? ' neg' : '');
   $('#msg').textContent = v.msg || '';
   renderButton(v);
-  $('#buzz').classList.toggle('hidden', !!v.req || v.phase.startsWith('final') || v.phase === 'end');
+  $('#buzz').classList.toggle('hidden', !!v.req || v.phase.startsWith('final') || v.phase.startsWith('ap_') || v.phase === 'end');
   renderReq(v);
   $('#board').innerHTML = [...v.players].sort((a, b) => b.score - a.score).map(p => `<div class="${p.id === v.me.id ? 'meRow' : ''}"><span>${p.id === v.controlId ? '&#9656; ' : ''}${esc(p.name)}${p.connected ? '' : ' <span class="mute status">(offline)</span>'}</span><b>${fmt(p.score)}</b></div>`).join('');
 }
@@ -124,13 +124,15 @@ function renderReq(v) {
     C.reqSig = sig;
     if (!r) box.innerHTML = '';
     else if (r.kind === 'wager') {
-      box.innerHTML = `<form class="panel" id="wf"><h3>${r.ctx === 'dd' ? 'Daily Double wager' : 'Final Jeopardy wager'}</h3>
-        ${v.final ? `<p>Category: <b>${esc(v.final.category)}</b></p>` : ''}
+      const cat = r.category || v.final?.category;
+      box.innerHTML = `<form class="panel" id="wf"><h3>${r.title ? esc(r.title) + ' wager' : r.ctx === 'dd' ? 'Daily Double wager' : 'Final Jeopardy wager'}</h3>
+        ${cat ? `<p>Category: <b>${esc(cat)}</b></p>` : ''}
         <p class="mute small">Between ${fmt(r.min)} and ${fmt(r.max)}.</p>
         <input type="number" id="wamt" inputmode="numeric" min="${r.min}" max="${r.max}" step="1" required>
-        <div class="row" style="margin-top:.6rem"><button type="button" id="allin">All in (${fmt(r.max)})</button><span class="grow"></span><button class="primary big">Lock wager</button></div>
+        <div class="row" style="margin-top:.6rem"><button type="button" id="allin">All in (${fmt(r.max)})</button>${r.allowSkip ? '<button type="button" id="skip">Sit out</button>' : ''}<span class="grow"></span><button class="primary big">Lock wager</button></div>
         <p class="small" id="wst"></p></form>`;
       $('#allin').onclick = () => { $('#wamt').value = r.max; };
+      const sk = $('#skip'); if (sk) sk.onclick = () => C.conn.send({ t: 'wager', amount: 0 });
       $('#wf').onsubmit = e => {
         e.preventDefault();
         const a = Math.round(+$('#wamt').value);
@@ -138,7 +140,7 @@ function renderReq(v) {
         C.conn.send({ t: 'wager', amount: a }); $('#wamt').blur();
       };
     } else if (r.kind === 'answer') {
-      box.innerHTML = `<form class="panel" id="af"><h3>Final Jeopardy</h3><p>Category: <b>${esc(v.final?.category)}</b></p>
+      box.innerHTML = `<form class="panel" id="af"><h3>${esc(r.title || 'Final Jeopardy')}</h3><p>Category: <b>${esc(r.category || v.final?.category)}</b></p>
         <label for="atext">Your response (watch the stream for the clue)</label><textarea id="atext" maxlength="200" placeholder="What is..."></textarea>
         <div class="row" style="margin-top:.6rem"><span id="aleft" class="mute grow"></span><button class="primary">Submit</button></div><p class="small mute" id="ast">Whatever is typed when time runs out counts.</p></form>`;
       const t = $('#atext'); t.value = r.value || '';
@@ -148,7 +150,7 @@ function renderReq(v) {
       $('#af').onsubmit = e => { e.preventDefault(); send(); $('#ast').textContent = 'Sent. You can still edit until time runs out.'; };
     }
   }
-  if (r && r.kind === 'wager' && $('#wst')) $('#wst').innerHTML = r.value != null ? `<b>Locked in: ${fmt(r.value)}</b>. You can change it until the host continues.` : '';
+  if (r && r.kind === 'wager' && $('#wst')) $('#wst').innerHTML = r.value == null ? '' : r.value === 0 && r.allowSkip ? '<b>Sitting this one out.</b> You can still wager until the host continues.' : `<b>Locked in: ${fmt(r.value)}</b>. You can change it until the host continues.`;
 }
 setInterval(() => {
   const el = $('#aleft'); if (!el || C.leftVal == null) return;

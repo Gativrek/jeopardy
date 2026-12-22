@@ -62,6 +62,9 @@ function openClue(c, i) {
   if (q.dd) {
     s.phase = 'dd_wager';
     s.dd = { playerId: P(s.controlId) ? s.controlId : lowestId(), wager: null };
+  } else if (q.allplay) {
+    s.phase = 'ap_wager';
+    s.ap = { wagers: {}, answers: {}, judged: {}, mults: {}, deltas: {}, open: 'wager', showResults: false };
   } else s.phase = 'clue';
   commit();
 }
@@ -97,7 +100,7 @@ function setWinner(pid) {
 // The clue being judged right now (a board clue, or Final Jeopardy).
 function judgedClue() {
   const s = S();
-  if ((s.phase === 'clue' || s.phase === 'dd_clue') && s.cur) return clueAt(s.cur.r, s.cur.c, s.cur.i);
+  if ((s.phase === 'clue' || s.phase === 'dd_clue' || s.phase.startsWith('ap_')) && s.cur) return clueAt(s.cur.r, s.cur.c, s.cur.i);
   if (s.phase.startsWith('final')) return H.game.data.final;
   return null;
 }
@@ -106,6 +109,7 @@ function judge(ok, alt = false) {
   const s = S(), q = judgedClue();
   if (alt && !JP.hasAlt(q)) return;
   const mult = alt ? JP.altMult(q) : 1, tag = alt ? ` alt x${mult}` : '';
+  if (s.phase === 'ap_judge') return apJudge(apNext(), ok, mult);
   if (s.phase === 'clue' && s.buzz.winner && !s.cur.done) {
     const p = P(s.buzz.winner), v = s.cur.value;
     snap(`${ok ? 'correct' + tag : 'incorrect'} (${p.name})`);
@@ -136,12 +140,15 @@ function reveal() {
   if (s.phase === 'clue' || s.phase === 'dd_clue') {
     clearTimeout(H.resolveTimer); H.resolveTimer = null;
     s.buzz.armed = false; s.cur.done = true; s.showAnswer = true; s.timer = null; commit();
-  } else if (s.phase === 'final_judge' || s.phase === 'final_clue') { s.showAnswer = !s.showAnswer; commit(); }
+  } else if (s.phase === 'final_judge' || s.phase === 'final_clue' || s.phase === 'ap_judge') { s.showAnswer = !s.showAnswer; commit(); }
 }
 function toBoard() {
   const s = S();
-  if (!['clue', 'dd_clue', 'dd_wager'].includes(s.phase)) return;
+  if (!['clue', 'dd_clue', 'dd_wager', 'ap_wager', 'ap_clue', 'ap_judge'].includes(s.phase)) return;
   if (s.phase === 'dd_wager' && !confirm('Leave this Daily Double without playing it? (Undo can bring it back.)')) return;
+  if ((s.phase === 'ap_wager' || s.phase === 'ap_clue') && !confirm('Leave this clue before everyone has answered? (Undo can bring it back.)')) return;
+  if (s.phase === 'ap_judge') { const left = apIn().filter(id => !(id in s.ap.judged)); if (left.length && !confirm(`Not judged yet: ${left.map(id => P(id)?.name).join(', ')}. Leave anyway?`)) return; }
+  s.ap = null;
   s.phase = 'board'; s.cur = null; s.showAnswer = false; s.timer = null; s.lastResult = null; resetBuzz();
   commit();
 }
@@ -159,6 +166,39 @@ function setDDWager(pid, amt) {
   const { min, max } = ddLimits(pid); amt = Math.round(+amt);
   if (!Number.isFinite(amt)) return;
   s.dd.wager = Math.max(min, Math.min(max, amt)); commit();
+}
+/* Everyone plays: each player may wager $0 up to the clue value, then types a response */
+const apMax = () => S().cur?.value || 0;
+const apIn = () => S().players.filter(p => (S().ap.wagers[p.id] || 0) > 0).map(p => p.id);
+const apNext = () => apIn().find(id => !(id in S().ap.judged));
+function setAPWager(pid, amt) {
+  const s = S(); if (s.phase !== 'ap_wager' || !P(pid)) return;
+  amt = Math.round(+amt); if (!Number.isFinite(amt)) return;
+  s.ap.wagers[pid] = Math.max(0, Math.min(apMax(), amt)); commit();
+}
+function apShowClue() {
+  const s = S(); if (s.phase !== 'ap_wager') return;
+  if (!apIn().length && !confirm('Nobody has wagered yet. Show the clue anyway?')) return;
+  snap('show everyone-plays clue');
+  s.phase = 'ap_clue'; s.ap.open = 'answer';
+  const t = s.settings.finalTimer; s.timer = t ? { end: Date.now() + t * 1000, dur: t * 1000, kind: 'ap' } : null;
+  commit();
+}
+function apLock() { const s = S(); if (s.phase !== 'ap_clue') return; s.ap.open = 'closed'; s.phase = 'ap_judge'; s.timer = null; commit(); }
+function apJudge(pid, ok, mult = 1) {
+  const s = S(), a = s.ap; if (s.phase !== 'ap_judge' || !pid || pid in a.judged) return;
+  const p = P(pid); if (!p) return;
+  const w = a.wagers[pid] || 0, d = ok ? Math.round(w * mult) : -w;
+  snap(`everyone plays: ${p.name} ${ok ? 'correct' + (mult !== 1 ? ' x' + mult : '') : 'wrong'}`);
+  p.score += d; a.judged[pid] = ok; a.mults[pid] = ok ? mult : 1; a.deltas[pid] = d;
+  s.lastResult = { id: pid, delta: d };
+  commit();
+}
+function apResults() {
+  const s = S(); if (s.phase !== 'ap_judge') return;
+  const left = apIn().filter(id => !(id in s.ap.judged));
+  if (left.length && !confirm(`Not judged yet: ${left.map(id => P(id)?.name).join(', ')}. Show results anyway?`)) return;
+  s.ap.showResults = true; s.showAnswer = true; s.cur.done = true; commit();
 }
 function revealDD() {
   const s = S(); if (s.phase !== 'dd_wager') return;
@@ -230,6 +270,7 @@ setInterval(() => {
     if (s.buzz.armed && !s.buzz.winner && !H.resolveTimer) { s.buzz.armed = false; s.buzz.timeUp = true; }
     s.timer = null; commit();
   } else if (s.timer.kind === 'final') { s.timer = null; lockFinal(); }
+  else if (s.timer.kind === 'ap') { s.timer = null; apLock(); }
   else { s.timer = null; commit(); }
 }, 150);
 
@@ -284,8 +325,10 @@ function onMsg(conn, m) {
   const pid = conn.pid; if (!pid || !P(pid)) return;
   if (m.t === 'pong') { H.rtt[pid] = Math.round(performance.now() - m.ts); return; }
   if (m.t === 'buzz') return onBuzz(pid, m);
-  if (m.t === 'wager') { if (S().phase === 'dd_wager') setDDWager(pid, m.amount); else if (S().fin?.open === 'wager') setFinalWager(pid, m.amount); return; }
+  if (m.t === 'wager') { if (S().phase === 'dd_wager') setDDWager(pid, m.amount); else if (S().phase === 'ap_wager') setAPWager(pid, m.amount); else if (S().fin?.open === 'wager') setFinalWager(pid, m.amount); return; }
   if (m.t === 'final') {
+    const a = S().ap;
+    if (S().phase === 'ap_clue' && a && a.open === 'answer' && (a.wagers[pid] || 0) > 0) { a.answers[pid] = String(m.text || '').slice(0, 200); save(); renderHost(); return; }
     const f = S().fin; if (!f || f.open !== 'answer' || !f.eligible.includes(pid)) return;
     f.answers[pid] = String(m.text || '').slice(0, 200); save(); renderHost(); return;
   }
@@ -326,6 +369,18 @@ function viewFor(pid) {
     }
     if (s.phase === 'final_judge') v.msg = 'Responses locked. Revealing...';
   }
+  if (s.phase.startsWith('ap_') && s.ap) {
+    const a = s.ap, w = a.wagers[pid], cat = R().categories[s.cur.c].name;
+    if (s.phase === 'ap_wager') {
+      v.req = { kind: 'wager', ctx: 'ap', min: 0, max: apMax(), value: w ?? null, title: 'Everyone plays', category: cat, allowSkip: true };
+      v.msg = `Everyone plays! Wager up to ${fmt(apMax())}, or sit this one out.`;
+    }
+    if (s.phase === 'ap_clue') {
+      if (w > 0) v.req = { kind: 'answer', value: a.answers[pid] || '', left: s.timer ? Math.max(0, s.timer.end - Date.now()) : null, title: 'Everyone plays', category: cat };
+      v.msg = w > 0 ? `You wagered ${fmt(w)}. Write your response.` : 'You sat this one out.';
+    }
+    if (s.phase === 'ap_judge') v.msg = pid in a.judged ? `${a.judged[pid] ? 'Correct' : 'Incorrect'}: ${fmt(a.deltas[pid])}` : w > 0 ? 'Responses locked. Judging...' : 'You sat this one out.';
+  }
   if (s.phase === 'end') v.msg = 'Game over!';
   return v;
 }
@@ -364,6 +419,13 @@ function boardState() {
       const pid = f.order[f.idx];
       bs.final.reveal = pid ? { name: P(pid)?.name, stage: f.stage, answer: f.stage >= 1 ? (f.answers[pid] || '') : null, wager: f.stage >= 2 ? f.wagers[pid] || 0 : null, correct: f.stage >= 2 ? f.judged[pid] : null, mult: f.stage >= 2 ? (f.mults || {})[pid] || 1 : null, n: f.idx + 1, of: f.order.length } : { done: true };
     }
+  }
+  if (s.phase.startsWith('ap_') && s.ap) {
+    const a = s.ap, ins = apIn();
+    bs.ap = {
+      max: apMax(), wagersIn: Object.keys(a.wagers).length, playing: ins.length, total: s.players.length, showResults: a.showResults,
+      results: a.showResults ? ins.map(id => ({ name: P(id)?.name || '', answer: a.answers[id] || '', delta: id in a.deltas ? a.deltas[id] : null })) : null
+    };
   }
   if (s.phase === 'end') bs.standings = [...s.players].sort((a, b) => b.score - a.score).map(({ name, score }) => ({ name, score }));
   return bs;
@@ -491,6 +553,25 @@ function renderAction() {
       ${f.stage === 2 ? `<button class="big primary" data-act="fstep">${f.idx + 1 < f.order.length ? 'Next player' : 'Done'} (Enter)</button>` : ''}</div>`;
     else h += `<p>All responses revealed.</p>`;
     h += `<div class="acts"><button data-act="reveal">${s.showAnswer ? 'Hide' : 'Show'} correct response on board <kbd>R</kbd></button><button class="primary" data-act="end">Final standings</button></div>`;
+  } else if (s.phase === 'ap_wager') {
+    const a = s.ap;
+    h = `<h2>Everyone plays: ${esc(R().categories[s.cur.c].name)}</h2><p>Each player wagers $0 to ${fmt(apMax())} on their phone. The board only shows how many are in.</p>
+      <table class="t"><tr><th>Player</th><th>Score</th><th>Wager</th></tr>${s.players.map(p => `<tr><td>${esc(p.name)}</td><td>${fmt(p.score)}</td>
+        <td>${a.wagers[p.id] == null ? '<span class="mute">waiting</span>' : a.wagers[p.id] > 0 ? '<b>' + fmt(a.wagers[p.id]) + '</b>' : 'sitting out'} <button class="sm" data-apset="${p.id}">set</button></td></tr>`).join('')}</table>
+      <div class="acts"><button class="big primary" data-act="apclue">Show clue (Enter)</button><button data-act="board">Back to board</button></div>
+      <p class="help">Players who haven't wagered when you show the clue sit it out.</p>`;
+  } else if (s.phase === 'ap_clue' || s.phase === 'ap_judge') {
+    const a = s.ap, q = clueAt(s.cur.r, s.cur.c, s.cur.i), ins = apIn(), next = apNext(), judging = s.phase === 'ap_judge';
+    const row = id => {
+      const res = id in a.judged ? `${a.judged[id] ? 'correct' : 'wrong'} (${fmt(a.deltas[id])})`
+        : judging ? `<button class="sm good" data-apj="${id}" data-ok="1">Correct</button>${JP.hasAlt(q) ? `<button class="sm good" data-apj="${id}" data-ok="alt">Alt x${JP.altMult(q)}</button>` : ''}<button class="sm bad" data-apj="${id}" data-ok="0">Wrong</button>` : '';
+      return `<tr class="${judging && id === next ? 'cur-row' : ''}"><td>${esc(P(id)?.name)}</td><td>${fmt(a.wagers[id])}</td><td>${esc(a.answers[id] || (judging ? '(blank)' : ''))}</td>${judging ? `<td>${res}</td>` : ''}</tr>`;
+    };
+    h = `<h2>Everyone plays${judging ? ': judging' : ': writing'}</h2>${clueBlock(q, s.cur.value, R().categories[s.cur.c].name)}
+      ${s.timer ? `<p>Time left: <b id="timerLeft"></b></p>` : ''}
+      <table class="t"><tr><th>Player</th><th>Wager</th><th>Response</th>${judging ? '<th>Result</th>' : ''}</tr>${ins.map(row).join('') || '<tr><td colspan="4" class="mute">Nobody wagered.</td></tr>'}</table>
+      ${judging ? `<p class="help">C / ${JP.hasAlt(q) ? 'V / ' : ''}X judge the highlighted player. Wrong subtracts the wager.</p>` : ''}
+      <div class="acts">${judging ? `<button class="big primary" data-act="apres" ${a.showResults ? 'disabled' : ''}>Show answer and results on board (Enter)</button>` : `<button class="big primary" data-act="aplock">Lock responses (Enter)</button>`}<button data-act="board">Back to board <kbd>B</kbd></button></div>`;
   } else if (s.phase === 'end') {
     h = `<h2>Game over</h2><table class="t">${[...s.players].sort((a, b) => b.score - a.score).map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.name)}</td><td>${fmt(p.score)}</td></tr>`).join('')}</table>
       <div class="acts"><button data-act="exit">Back to game list</button></div>`;
@@ -513,7 +594,7 @@ function renderPlayers() {
 
 /* ---------------- events ---------------- */
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-act],[data-c],[data-round],[data-media],[data-adj],[data-ctl],[data-kick],[data-rename],[data-setscore],[data-elig],[data-fwset]');
+  const t = e.target.closest('[data-act],[data-c],[data-round],[data-media],[data-adj],[data-ctl],[data-kick],[data-rename],[data-setscore],[data-elig],[data-fwset],[data-apj],[data-apset]');
   if (!t || !H.st) return;
   const d = t.dataset, s = S();
   if (d.c != null && t.closest('#mini')) return openClue(+d.c, +d.i);
@@ -525,6 +606,8 @@ document.addEventListener('click', e => {
   if (d.rename) { const p = P(d.rename), n = prompt('Name', p.name); if (n && n.trim()) { p.name = n.trim().slice(0, 24); commit(); } return; }
   if (d.setscore) { const p = P(d.setscore), n = prompt(`Set ${p.name}'s score`, p.score); if (n != null && Number.isFinite(+n) && n.trim() !== '') { snap('set score ' + p.name); p.score = Math.round(+n); commit(); } return; }
   if (d.elig) { const f = s.fin; f.eligible = t.checked ? [...new Set([...f.eligible, d.elig])] : f.eligible.filter(x => x !== d.elig); return commit(); }
+  if (d.apj) { const q = judgedClue(); return apJudge(d.apj, d.ok !== '0', d.ok === 'alt' ? JP.altMult(q) : 1); }
+  if (d.apset) { const p = P(d.apset), n = prompt(`Wager for ${p.name} (0 to ${fmt(apMax())})`, s.ap.wagers[p.id] ?? ''); if (n != null && n.trim() !== '') setAPWager(p.id, n); return; }
   if (d.fwset) { const p = P(d.fwset), n = prompt(`Final wager for ${p.name} (0 to ${fmt(finMax(p.id))})`, s.fin.wagers[p.id] ?? ''); if (n != null && n.trim() !== '') setFinalWager(p.id, n); return; }
   switch (d.act) {
     case 'arm': return arm();
@@ -543,6 +626,9 @@ document.addEventListener('click', e => {
     case 'flock': return lockFinal();
     case 'fstep': return finalStep();
     case 'end': return endGame();
+    case 'apclue': return apShowClue();
+    case 'aplock': return apLock();
+    case 'apres': return apResults();
     case 'exit': return exitGame();
   }
 });
@@ -556,7 +642,7 @@ document.addEventListener('keydown', e => {
     p: () => media('toggle'),
     enter: () => ({
       board: () => roundDone() && (s.round >= H.game.data.rounds.length - 1 ? goFinal() : setRound(s.round + 1)),
-      dd_wager: revealDD, final_cat: showFinalClue, final_clue: lockFinal, final_judge: finalStep
+      dd_wager: revealDD, ap_wager: apShowClue, ap_clue: apLock, ap_judge: apResults, final_cat: showFinalClue, final_clue: lockFinal, final_judge: finalStep
     }[s.phase] || (() => {}))()
   }[k];
   if (act) { e.preventDefault(); act(); }

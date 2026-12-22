@@ -97,7 +97,7 @@ JP.newRound = (name, base, cats = 6, rows = 5) => ({
     clues: Array.from({ length: rows }, (_, i) => JP.newClue(base * (i + 1)))
   }))
 });
-JP.newClue = value => ({ value, clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, dd: false });
+JP.newClue = value => ({ value, clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, dd: false, allplay: false });
 JP.newGameData = () => ({
   title: 'Untitled game',
   rounds: [JP.newRound('Jeopardy!', 200), JP.newRound('Double Jeopardy!', 400)],
@@ -122,7 +122,7 @@ JP.normalize = data => {
     r.categories = r.categories || [];
     r.categories.forEach(c => {
       c.name = c.name || ''; c.image = c.image || null;
-      c.clues = (c.clues || []).map(q => Object.assign(JP.newClue(+q.value || 0), q, { dd: !!q.dd }));
+      c.clues = (c.clues || []).map(q => Object.assign(JP.newClue(+q.value || 0), q, { dd: !!q.dd, allplay: !!q.allplay && !q.dd }));
     });
   });
   data.final = Object.assign({ category: '', clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null }, data.final || {});
