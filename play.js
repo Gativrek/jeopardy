@@ -3,7 +3,7 @@
 const { $, esc, fmt } = JP;
 const C = {
   room: '', name: '', clientId: localStorage.getItem('jp-client') || JP.uid(12),
-  peer: null, conn: null, connected: false, retryT: null, joined: false,
+  peer: null, conn: null, connected: false, fails: 0, retryT: null, joined: false,
   view: null, lastArmId: -1, armAt: 0, lockedUntil: 0, sentArm: -1, reqSig: '', wakeLock: null, finalSend: null, leftAt: 0, leftVal: null
 };
 localStorage.setItem('jp-client', C.clientId);
@@ -32,15 +32,17 @@ function retry(ms = 2000) { clearTimeout(C.retryT); if (C.joined) C.retryT = set
 function connect() {
   clearTimeout(C.retryT);
   if (C.conn && C.conn.open) return;
-  netMsg('Connecting to room ' + C.room + '...');
+  netMsg(C.fails >= 2
+    ? 'Found the room, but your device could not open a connection to the host. Retrying... Tell the host: you may need the relay (TURN) server set up, then reopen the new join link.'
+    : 'Connecting to room ' + C.room + '...');
   if (!C.peer || C.peer.destroyed) {
     const peer = C.peer = new Peer(JP.peerOptions());
     peer.on('open', () => openConn());
     peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => !peer.destroyed && peer.disconnected && peer.reconnect(), 1000); });
     peer.on('error', err => {
       console.warn('peer error', err.type, err);
-      if (err.type === 'peer-unavailable') { netMsg(`Room ${C.room} not found. Is the host online? Retrying...`); retry(3000); }
-      else if (['network', 'server-error', 'socket-error', 'socket-closed', 'unavailable-id'].includes(err.type)) { netMsg('Network problem, retrying...'); try { peer.destroy(); } catch {} retry(3000); }
+      if (err.type === 'peer-unavailable') { C.fails = 0; netMsg(`Room ${C.room} not found. Check the code, and that the host page is open. Retrying...`); retry(3000); }
+      else if (['network', 'server-error', 'socket-error', 'socket-closed', 'unavailable-id'].includes(err.type)) { netMsg('Cannot reach the connection server (0.peerjs.com). A firewall, VPN or ad blocker may be blocking it. Retrying...'); try { peer.destroy(); } catch {} retry(3000); }
     });
   } else if (C.peer.open) openConn();
   else retry(1500);
@@ -49,8 +51,8 @@ function openConn() {
   if (C.conn && C.conn.open) return;
   try { C.conn?.close(); } catch {}
   const c = C.conn = C.peer.connect(JP.PEER_PREFIX + C.room, { reliable: true });
-  const to = setTimeout(() => { if (!c.open && C.conn === c) { try { c.close(); } catch {} retry(500); } }, 9000);
-  c.on('open', () => { clearTimeout(to); C.connected = true; netMsg(''); c.send({ t: 'hello', clientId: C.clientId, name: C.name }); render(); });
+  const to = setTimeout(() => { if (!c.open && C.conn === c) { C.fails++; try { c.close(); } catch {} retry(500); } }, 9000);
+  c.on('open', () => { clearTimeout(to); C.connected = true; C.fails = 0; netMsg(''); c.send({ t: 'hello', clientId: C.clientId, name: C.name }); render(); });
   c.on('data', onData);
   const lost = () => { clearTimeout(to); if (C.conn !== c) return; C.connected = false; render(); netMsg('Connection lost, reconnecting...'); retry(1500); };
   c.on('close', lost); c.on('error', lost);

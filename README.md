@@ -57,7 +57,7 @@ A game `.zip` holds `game.json` and `media/`:
 ## Networking notes
 
 - Signaling uses the free public PeerJS server (`0.peerjs.com`). After two devices connect, traffic goes directly between them.
-- Some strict networks (symmetric NAT, some mobile carriers) can't connect peer to peer without a TURN relay. If one player can't join, try them on Wi-Fi first. You can also add a TURN server: append `&turn=turn:host:3478&turnUser=u&turnPass=p` to the host and player URLs.
+- Some networks (mobile data, ISPs that share one public address among many customers, players in other countries) can't connect directly. Those players stay stuck on "Connecting". Fix it with a relay (TURN) server: make a free account at dashboard.metered.ca (20 GB/month free; a buzzer game uses a few MB), create a TURN credential, then in host **Settings > Relay server** click "Fill in Metered free-plan URLs" and paste the username and password. The join link then carries the relay settings, so stuck players must reopen the **new** link. Anyone with the link can see those credentials, so only share it with people you trust.
 - To self-host signaling: run `npx -p peer peerjs --port 9000` and add `?peerHost=your.host&peerPort=9000&peerPath=/&peerSecure=1` to the URLs. Join links the host panel copies keep these parameters.
 - If the host page reloads, click **Resume**. Phones reconnect on their own within a few seconds.
 

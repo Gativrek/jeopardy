@@ -18,6 +18,13 @@ JP.PEER_PREFIX = 'jpdy-gtvk-';
 // Optional self-hosted PeerServer: ?peerHost=example.com&peerPort=443&peerPath=/&peerSecure=1
 // Optional TURN: ?turn=turn:host:3478&turnUser=u&turnPass=p
 JP.peerParamKeys = ['peerHost', 'peerPort', 'peerPath', 'peerSecure', 'turn', 'turnUser', 'turnPass'];
+JP.TURN_KEY = 'jp-turn';
+// Relay (TURN) config: from the URL (players get it through the join link) or saved by the host in Settings.
+JP.turnConfig = () => {
+  const p = new URLSearchParams(location.search);
+  if (p.get('turn')) return { urls: p.get('turn'), user: p.get('turnUser') || '', pass: p.get('turnPass') || '' };
+  try { const t = JSON.parse(localStorage.getItem(JP.TURN_KEY) || 'null'); return t && t.urls ? t : null; } catch { return null; }
+};
 JP.peerOptions = () => {
   const p = new URLSearchParams(location.search);
   const o = { debug: 1 };
@@ -28,13 +35,16 @@ JP.peerOptions = () => {
     o.secure = p.get('peerSecure') !== '0';
   }
   const ice = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }];
-  if (p.get('turn')) ice.push({ urls: p.get('turn'), username: p.get('turnUser') || '', credential: p.get('turnPass') || '' });
+  const t = JP.turnConfig();
+  if (t) ice.push({ urls: t.urls.split(/[\s,]+/).filter(Boolean), username: t.user || '', credential: t.pass || '' });
   o.config = { iceServers: ice };
   return o;
 };
 JP.peerQuery = () => {
   const p = new URLSearchParams(location.search), out = new URLSearchParams();
   JP.peerParamKeys.forEach(k => p.get(k) && out.set(k, p.get(k)));
+  const t = JP.turnConfig();
+  if (t && !out.get('turn')) { out.set('turn', t.urls); if (t.user) out.set('turnUser', t.user); if (t.pass) out.set('turnPass', t.pass); }
   return out;
 };
 

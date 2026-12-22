@@ -552,6 +552,9 @@ const SET_FIELDS = ['fair', 'window', 'lockout', 'buzzTimer', 'answerTimer', 'fi
 $('#settingsBtn').onclick = () => {
   const st = S().settings;
   SET_FIELDS.forEach(f => { const el = $('#s_' + f); if (el.type === 'checkbox') el.checked = !!st[f]; else el.value = st[f]; });
+  const t = JP.turnConfig() || {};
+  $('#t_urls').value = t.urls || ''; $('#t_user').value = t.user || ''; $('#t_pass').value = t.pass || '';
+  H.turnBefore = JSON.stringify(t.urls ? t : null);
   $('#settingsDlg').showModal();
 };
 $('#settingsDlg').addEventListener('close', () => {
@@ -559,6 +562,12 @@ $('#settingsDlg').addEventListener('close', () => {
   SET_FIELDS.forEach(f => { const el = $('#s_' + f); st[f] = el.type === 'checkbox' ? el.checked : el.tagName === 'SELECT' ? el.value : Math.max(0, +el.value || 0); });
   st.window = Math.max(50, st.window); st.finalTimer = Math.max(5, st.finalTimer);
   localStorage.setItem(SET_KEY, JSON.stringify(st));
+  const urls = $('#t_urls').value.split(/[\s,]+/).filter(Boolean).join(', ');
+  const turn = urls ? { urls, user: $('#t_user').value.trim(), pass: $('#t_pass').value.trim() } : null;
+  if (JSON.stringify(turn) !== H.turnBefore) {
+    if (turn) localStorage.setItem(JP.TURN_KEY, JSON.stringify(turn)); else localStorage.removeItem(JP.TURN_KEY);
+    startPeer(); toast('Relay saved. Send players the new join link.');
+  }
   if ($('#settingsDlg').returnValue === 'new') {
     if (confirm('Make a new room code? Everyone will have to join again with the new code.')) {
       S().room = JP.roomCode(); localStorage.setItem(ROOM_KEY, S().room);
@@ -568,6 +577,8 @@ $('#settingsDlg').addEventListener('close', () => {
   }
   commit();
 });
+
+$('#t_metered').onclick = () => { $('#t_urls').value = 'turn:standard.relay.metered.ca:80, turn:standard.relay.metered.ca:80?transport=tcp, turn:standard.relay.metered.ca:443, turns:standard.relay.metered.ca:443?transport=tcp'; };
 
 /* ---------------- setup / lifecycle ---------------- */
 async function showSetup() {
