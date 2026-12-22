@@ -13,7 +13,7 @@ addEventListener('resize', fit); fit();
 
 /* ---------- sound ---------- */
 let AC = null;
-$('#gate').onclick = () => { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); $('#gate').remove(); if (B.media && B.s?.autoplay) B.media.play().catch(() => {}); };
+$('#gate').onclick = () => { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); $('#gate').remove(); if (B.list.length && B.s?.autoplay) playAll(); };
 function tone(f, t0, dur, type = 'sine', vol = .15) {
   const o = AC.createOscillator(), g = AC.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t0);
@@ -26,7 +26,21 @@ const sfx = {
   dd() { const t = AC.currentTime; [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, t + i * .07, .5, 'triangle', .09)); tone(2093, t + .45, 1.2, 'sine', .05); },
   round() { const t = AC.currentTime; [392, 523, 659].forEach(f => tone(f, t, 1.1, 'triangle', .07)); },
   good() { const t = AC.currentTime; tone(784, t, .18, 'sine', .08); tone(1175, t + .1, .35, 'sine', .08); },
-  bad() { const t = AC.currentTime; tone(180, t, .45, 'square', .05); }
+  bad() { const t = AC.currentTime; tone(180, t, .45, 'square', .05); },
+  // original brassy fanfare: sawtooth through a low-pass filter, then a held major chord
+  fanfare() {
+    const t = AC.currentTime, out = AC.createBiquadFilter(); out.type = 'lowpass'; out.frequency.value = 2400; out.connect(AC.destination);
+    const brass = (f, t0, d, v = .07) => {
+      const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .03); g.gain.setValueAtTime(v * .8, t0 + d * .7); g.gain.exponentialRampToValueAtTime(.0001, t0 + d);
+      o.connect(g).connect(out); o.start(t0); o.stop(t0 + d + .05);
+    };
+    [[392, 0, .14], [392, .16, .14], [392, .32, .14], [523, .48, .5], [440, 1.0, .18], [523, 1.2, .18], [659, 1.4, .7]].forEach(([f, d, l]) => brass(f, t + d, l));
+    [523, 659, 784, 1047].forEach(f => brass(f, t + 2.15, 2.2, .045));
+    const n = AC.createBufferSource(), buf = AC.createBuffer(1, AC.sampleRate * 1.2, AC.sampleRate), ch = buf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (AC.sampleRate * .25));
+    const ng = AC.createGain(); ng.gain.value = .12; n.buffer = buf; n.connect(ng).connect(AC.destination); n.start(t + 2.15);
+  }
 };
 const play = n => { if (AC && AC.state === 'running') try { sfx[n](); } catch {} };
 
@@ -40,20 +54,39 @@ async function mediaUrl(gameId, file) {
   const b = await JP.getMedia(gameId, file);
   return b ? (B.urls[k] = URL.createObjectURL(b)) : null;
 }
-function stopMedia() { if (B.media) { try { B.media.pause(); } catch {} } B.media = null; B.mediaKey = null; }
+// every playing element (clue media, music track, response media) answers the host's play/pause buttons
+B.list = [];
+function stopMedia() { B.list.forEach(el => { try { el.pause(); } catch {} }); B.list = []; B.media = null; }
+function playAll() { B.list.forEach(el => el.play().catch(() => {})); }
+// <img>, <video> or an equalizer + hidden <audio> for one media item
+async function mediaEl(gameId, m, opts = {}) {
+  const url = await mediaUrl(gameId, m.file);
+  if (!url) { const d = document.createElement('div'); d.className = 'sub'; d.textContent = '(media missing)'; return { node: d }; }
+  if (m.type === 'image') { const im = new Image(); im.src = url; return { node: im }; }
+  if (m.type === 'video') { const v = document.createElement('video'); v.playsInline = true; v.src = url; v.loop = !!(m.loop || opts.loop); v.muted = !!opts.muted; return { node: v, el: v }; }
+  const a = new Audio(url); a.loop = !!m.loop;
+  return { node: eqFor(a), el: a };
+}
+function eqFor(a) {
+  const eq = document.createElement('div'); eq.className = 'eq'; eq.innerHTML = '<i></i><i></i><i></i><i></i><i></i>';
+  a.addEventListener('play', () => eq.classList.add('on'));
+  a.addEventListener('pause', () => eq.classList.remove('on'));
+  a.addEventListener('ended', () => eq.classList.remove('on'));
+  return eq;
+}
 
 /* ---------- views ---------- */
 function viewId(s) {
   if (!s) return 'idle';
   switch (s.phase) {
     case 'board': return 'board';
-    case 'clue': case 'dd_clue': return 'clue-' + s.clue.key;
+    case 'clue': case 'dd_clue': return 'clue-' + s.clue.key + (s.clue.answerMedia ? '-ans' : '');
     case 'dd_wager': return 'dd-' + s.clue.key;
     case 'ap_wager': return 'apw-' + s.clue.key;
-    case 'ap_clue': case 'ap_judge': return 'clue-' + s.clue.key;
+    case 'ap_clue': case 'ap_judge': return 'clue-' + s.clue.key + (s.clue.answerMedia ? '-ans' : '');
     case 'final_cat': return 'fcat';
-    case 'final_clue': return 'fclue';
-    case 'final_judge': return 'fjudge';
+    case 'final_clue': return 'fclue' + (s.final.answerMedia ? '-ans' : '');
+    case 'final_judge': { const r = s.final.reveal || {}; return `fjudge-${r.intro ? 'intro' : r.done ? 'done' : r.n + '-' + r.stage}-${s.final.answer ? 1 : 0}`; }
     case 'end': return 'end';
   }
   return 'idle';
@@ -72,12 +105,76 @@ function build(s) {
   }
   if (s.phase === 'ap_clue' || s.phase === 'ap_judge') return buildClue(s, s.clue, `${s.clue.catImage ? `<img class="hcat" data-file="${esc(s.clue.catImage)}" alt="">` : `<span>${esc(s.clue.cat)}</span>`}<span class="val">EVERYONE PLAYS</span>`);
   if (s.phase === 'final_cat') { M.innerHTML = `<div class="card"><div class="big">FINAL JEOPARDY</div><div class="fcat" id="fcatT"></div><div class="sub" id="fsub"></div></div>`; $('#fcatT').textContent = s.final.category; return; }
-  if (s.phase === 'final_clue') return buildClue(s, s.final.clue, `<span>FINAL JEOPARDY</span><span class="val">${esc(s.final.category)}</span>`);
-  if (s.phase === 'final_judge') { M.innerHTML = `<div class="card"><div class="head">FINAL JEOPARDY &middot; ${esc(s.final.category)}</div><div class="jname" id="jn"></div><div class="jresp" id="jr"></div><div class="jwager" id="jw"></div><div class="ans hidden" id="ans"></div></div>`; return; }
-  if (s.phase === 'end') {
-    const st = s.standings || [];
-    M.innerHTML = `<div class="card"><div class="big">FINAL SCORES</div><div class="standings">${st.map(p => `<div><span>${esc(p.name)}</span><span class="${p.score < 0 ? 'bad' : ''}">${fmt(p.score)}</span></div>`).join('')}</div>${st[0] ? `<div class="sub">Champion: <b>${esc(st[0].name)}</b></div>` : ''}</div>`;
+  if (s.phase === 'final_clue') return buildClue(s, Object.assign({}, s.final.clue, { answerMedia: s.final.answerMedia }), `<span>FINAL JEOPARDY</span><span class="val">${esc(s.final.category)}</span>`);
+  if (s.phase === 'final_judge') return buildJudge(s);
+  if (s.phase === 'end') return buildEnd(s);
+}
+/* Final Jeopardy reveal: the correct response first, then each player next to it */
+async function buildJudge(s) {
+  const M = $('#main'), r = s.final.reveal || {}, F = s.final, same = B.lastJudge === 'judge';
+  B.lastJudge = 'judge';
+  const ansText = F.answer ? esc(F.answer) + (F.alt ? `<div class="alt">or ${esc(F.alt.text)} <b>(x${F.alt.mult})</b></div>` : '') : '';
+  let h = `<div class="card judge ${same ? 'noanim' : ''}" id="card"><div class="head">FINAL JEOPARDY &middot; ${esc(F.category)}</div>`;
+  if (r.intro) h += `<div class="jlabel">THE CORRECT RESPONSE</div><div class="jmedia" id="jm"></div><div class="jresp gold">${ansText}</div>`;
+  else if (r.done) h += `<div class="jname">All responses in</div>${ansText ? `<div class="jresp gold">${ansText}</div>` : ''}`;
+  else {
+    const d = r.stage >= 2 ? r.delta : null;
+    h += `<div class="jname">${esc(r.name)}${d != null ? ` <span class="jdelta ${d > 0 ? 'ok' : d < 0 ? 'bad' : ''}">${(d > 0 ? '+' : '') + fmt(d)}</span>` : ''}</div>`;
+    if (r.stage >= 1) {
+      const ref = F.answer || F.answerMedia;
+      h += `<div class="jgrid ${ref ? 'two' : ''}"><div class="jpane"><div class="jmedia" id="jp"></div><div class="jresp">${r.answer ? esc(r.answer) : r.image ? '' : '(no response)'}</div></div>
+        ${ref ? `<div class="jpane ref"><div class="jlabel small">CORRECT</div><div class="jmedia" id="jref"></div><div class="jresp gold">${ansText}</div></div>` : ''}</div>`;
+    }
+    if (r.stage >= 2 && r.wager != null) h += `<div class="jwager small">wagered ${fmt(r.wager)}</div>`;
   }
+  M.innerHTML = h + '</div>';
+  const put = async (id, m, opts) => { const box = $('#' + id); if (!box || !m) return; const x = await mediaEl(s.gameId, m, opts); if (!$('#' + id)) return; box.replaceChildren(x.node); if (x.el) { B.list.push(x.el); if (opts.play) x.el.play().catch(() => {}); } };
+  if (r.intro) put('jm', F.answerMedia, { play: true });
+  else if (r.stage >= 1) {
+    if (r.image) put('jp', { file: r.image, type: 'image' }, {});
+    if (F.answerMedia && F.answerMedia.type !== 'audio') put('jref', F.answerMedia, { muted: true, loop: true, play: true });
+  }
+}
+/* victory screen: winner name on fire, confetti and embers */
+function buildEnd(s) {
+  const st = s.standings || [], top = st.length ? st[0].score : 0, champs = st.filter(p => p.score === top), rest = st.filter(p => p.score !== top);
+  $('#main').innerHTML = `<div class="card endcard" id="card"><canvas id="fx" width="1872" height="852"></canvas>
+    <div class="champlabel">${champs.length > 1 ? 'CHAMPIONS' : 'CHAMPION'}</div>
+    <div class="fire" id="champ">${champs.map(p => esc(p.name)).join(' &amp; ') || '-'}</div>
+    <div class="champscore">${fmt(top)}</div>
+    <div class="standings">${rest.map(p => `<div><span>${esc(p.name)}</span><span class="${p.score < 0 ? 'bad' : ''}">${fmt(p.score)}</span></div>`).join('')}</div></div>`;
+  fitText($('#champ'), 190, 60);
+  runFx();
+}
+function runFx() {
+  const cv = $('#fx'); if (!cv) return;
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, parts = [];
+  const colors = ['#e5a843', '#ffffff', '#ff5a5a', '#4f7dff', '#6dff9d', '#ffd84a'];
+  const champ = $('#champ').getBoundingClientRect(), card = $('#card').getBoundingClientRect(), k = W / card.width;
+  const cx = (champ.left - card.left + champ.width / 2) * k, cy = (champ.top - card.top + champ.height * .55) * k, cw = champ.width * k;
+  let t0 = performance.now();
+  (function frame(now) {
+    if (!document.body.contains(cv)) return;
+    const dt = Math.min(50, now - t0); t0 = now;
+    if (parts.length < 260) for (let i = 0; i < 4; i++) parts.push({ c: 1, x: Math.random() * W, y: -20, vx: (Math.random() - .5) * .15, vy: .12 + Math.random() * .18, r: Math.random() * 6, vr: (Math.random() - .5) * .01, w: 10 + Math.random() * 10, h: 6 + Math.random() * 6, col: colors[Math.random() * colors.length | 0] });
+    for (let i = 0; i < 6; i++) parts.push({ c: 0, x: cx + (Math.random() - .5) * cw, y: cy, vx: (Math.random() - .5) * .08, vy: -(.08 + Math.random() * .2), life: 1, s: 2 + Math.random() * 4 });
+    g.clearRect(0, 0, W, H);
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i];
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.c) {
+        p.r += p.vr * dt;
+        if (p.y > H + 20) { parts.splice(i, 1); continue; }
+        g.save(); g.translate(p.x, p.y); g.rotate(p.r); g.fillStyle = p.col; g.fillRect(-p.w / 2, -p.h / 2 * Math.abs(Math.sin(p.r * 2)), p.w, p.h * Math.abs(Math.sin(p.r * 2)) + 1); g.restore();
+      } else {
+        p.life -= dt / 1400; p.vx += (Math.random() - .5) * .01;
+        if (p.life <= 0) { parts.splice(i, 1); continue; }
+        g.globalAlpha = p.life; g.fillStyle = p.life > .6 ? '#fff3b0' : p.life > .3 ? '#ffa020' : '#ff3a00';
+        g.beginPath(); g.arc(p.x, p.y, p.s * p.life, 0, 7); g.fill(); g.globalAlpha = 1;
+      }
+    }
+    requestAnimationFrame(frame);
+  })(t0);
 }
 function buildBoard(s) {
   const n = s.cats.length, rows = Math.max(0, ...s.grid.map(c => c.length));
@@ -100,9 +197,11 @@ function loadImgs(root, gameId) {
   root.querySelectorAll('img[data-file]').forEach(async im => { const u = await mediaUrl(gameId, im.dataset.file); if (u) im.src = u; });
 }
 function buildClue(s, clue, head) {
-  const m = clue.media, text = clue.text || '';
+  const am = clue.answerMedia, m = am || clue.media, music = am ? null : clue.music, text = am ? '' : clue.text || '';
+  const visual = m || music, again = B.lastClueKey === clue.key;   // revealing response media: no zoom-in again
+  B.lastClueKey = clue.key; B.lastJudge = null;
   const M = $('#main');
-  M.innerHTML = `<div class="card ${m ? '' : 'nomedia'} ${m && !text ? 'mediaonly' : ''}" id="card">
+  M.innerHTML = `<div class="card ${visual ? '' : 'nomedia'} ${visual && !text ? 'mediaonly' : ''} ${am ? 'showans' : ''} ${again ? 'noanim' : ''}" id="card">
     <div class="light l"></div><div class="light r"></div>
     <div class="head">${head}</div>
     <div class="media" id="med"></div>
@@ -113,28 +212,22 @@ function buildClue(s, clue, head) {
     <div class="timer hidden" id="tbar"><i></i></div></div>`;
   loadImgs(M, s.gameId);
   const t = $('#ctext'); t.textContent = text;
-  t.style.height = m ? (text ? '190px' : '0px') : '640px';
-  if (text) fitText(t, m ? 60 : 92, 24);
-  if (m) loadMedia(s, clue.key, m);
+  t.style.height = visual ? (text ? '190px' : '0px') : '640px';
+  if (text) fitText(t, visual ? 60 : 92, 24);
+  if (visual) loadMedia(s, m, music, !!am);
 }
-async function loadMedia(s, key, m) {
-  const url = await mediaUrl(s.gameId, m.file), box = $('#med');
-  if (!box || viewId(B.s) !== B.viewId) return;
-  if (!url) { box.innerHTML = '<div class="sub">(media missing)</div>'; return; }
-  let el;
-  if (m.type === 'image') { el = new Image(); el.src = url; box.replaceChildren(el); return; }
-  if (m.type === 'video') { el = document.createElement('video'); el.playsInline = true; el.src = url; box.replaceChildren(el); }
-  else {
-    el = new Audio(url);
-    box.innerHTML = '<div class="eq" id="eq"><i></i><i></i><i></i><i></i><i></i></div>';
-    const eq = $('#eq');
-    el.addEventListener('play', () => eq.classList.add('on'));
-    el.addEventListener('pause', () => eq.classList.remove('on'));
-    el.addEventListener('ended', () => eq.classList.remove('on'));
-  }
-  el.loop = !!m.loop;
-  B.media = el; B.mediaKey = key;
-  if (s.autoplay) el.play().catch(() => {});
+// the clue's media plus an optional music track; response media always plays when revealed
+async function loadMedia(s, m, music, isAnswer) {
+  const id = B.viewId, box = $('#med');
+  const main = m ? await mediaEl(s.gameId, m) : null;
+  let mu = null;
+  if (music) { const u = await mediaUrl(s.gameId, music.file); if (u) { mu = new Audio(u); mu.loop = !!music.loop; } }
+  if (!box || B.viewId !== id) return;
+  if (main) box.replaceChildren(main.node);
+  if (mu && !main) box.replaceChildren(eqFor(mu));   // music alone: show the equalizer; over a picture or video it just plays
+  B.list = [main && main.el, mu].filter(Boolean);
+  B.media = B.list[0] || null;
+  if (s.autoplay || isAnswer) playAll();
 }
 function update(s) {
   if (!s) return;
@@ -162,14 +255,6 @@ function update(s) {
   }
   if (s.phase === 'dd_wager') $('#ddsub').innerHTML = `<b>${esc(s.dd.name)}</b>${s.dd.wager != null ? `<br>wagers ${fmt(s.dd.wager)}` : ''}`;
   if (s.phase === 'final_cat') $('#fsub').textContent = s.final.open === 'wager' ? `Wagers in: ${s.final.wagersIn} of ${s.final.eligible}` : '';
-  if (s.phase === 'final_judge') {
-    const r = s.final.reveal || {};
-    $('#jn').textContent = r.done ? 'All responses in' : r.name || '';
-    $('#jr').textContent = r.answer == null ? '' : (r.answer || '(no response)');
-    $('#jw').innerHTML = r.wager == null ? '' : `<span class="${r.correct ? 'ok' : 'bad'}">${r.correct ? 'Correct' + (r.mult && r.mult !== 1 ? ' x' + r.mult : '') : 'Incorrect'}</span> &middot; wagered ${fmt(r.wager)}`;
-    const a = $('#ans'); a.classList.toggle('hidden', !s.final.answer);
-    a.innerHTML = s.final.answer ? 'Correct response: ' + esc(s.final.answer) + (s.final.alt ? `<div class="alt">or ${esc(s.final.alt.text)} <b>(x${s.final.alt.mult})</b></div>` : '') : '';
-  }
 }
 function renderScores(s) {
   const el = $('#scores');
@@ -189,7 +274,7 @@ function sounds(p, s) {
   if ((s.phase === 'dd_wager' && p?.phase !== 'dd_wager') || (s.phase === 'ap_wager' && p?.phase !== 'ap_wager')) play('dd');
   if (s.buzz?.timeUp && !p?.buzz?.timeUp) play('timeup');
   if (s.result && JSON.stringify(s.result) !== JSON.stringify(p?.result) && s.result.delta) play(s.result.delta > 0 ? 'good' : 'bad');
-  if (s.phase === 'final_judge' && p?.phase === 'final_judge' && s.final.reveal?.correct != null && p.final.reveal?.correct == null) play(s.final.reveal.correct ? 'good' : 'bad');
+  if (s.phase === 'end' && p?.phase !== 'end') play('fanfare');
   if (s.phase === 'board' && B.lastRound !== null && B.lastRound !== s.roundIdx) {
     $('#splash').innerHTML = `<div class="rs">${esc(s.roundName)}</div>`; play('round');
   }
@@ -225,13 +310,13 @@ B.chan.onmessage = e => {
   if (m.t === 'state') { B.gotState = true; render(m); }
   if (m.t === 'idle') { B.gotState = false; render(null); }
   if (m.t === 'media') {
-    const el = B.media, card = $('#card');
+    const card = $('#card'), L = B.list;
     if (m.cmd === 'toggle-hide') { card?.classList.toggle('nomedia'); return; }
-    if (!el) return;
-    if (m.cmd === 'play') el.play().catch(() => {});
-    if (m.cmd === 'pause') el.pause();
-    if (m.cmd === 'restart') { el.currentTime = 0; el.play().catch(() => {}); }
-    if (m.cmd === 'toggle') el.paused ? el.play().catch(() => {}) : el.pause();
+    if (!L.length) return;
+    if (m.cmd === 'play') playAll();
+    if (m.cmd === 'pause') L.forEach(el => el.pause());
+    if (m.cmd === 'restart') { L.forEach(el => { el.currentTime = 0; }); playAll(); }
+    if (m.cmd === 'toggle') L[0].paused ? playAll() : L.forEach(el => el.pause());
   }
 };
 render(null);

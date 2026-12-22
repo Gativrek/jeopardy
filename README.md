@@ -45,17 +45,23 @@ A game `.zip` holds `game.json` and `media/`:
       { "name": "Science", "image": null, "clues": [
         { "value": 200, "clue": "This planet...", "answer": "Mars",
           "altAnswer": "", "altMult": 1.5, "dd": false, "allplay": false,
-          "media": { "file": "pic.png", "type": "image", "loop": false } }
+          "media": { "file": "pic.png", "type": "image", "loop": false },
+          "music": null, "answerMedia": null }
       ]}
     ]}
   ],
-  "final": { "category": "Inventions", "clue": "...", "answer": "...", "media": null }
+  "final": { "category": "Inventions", "clue": "...", "answer": "...", "media": null, "music": null, "answerMedia": null,
+             "responseType": "text", "scoring": "wager", "time": 0 }
 }
 ```
 
 `type` is `image`, `video` or `audio`. A category's optional `image` (same shape, type `image`) replaces its name on the board. `altAnswer` is a second accepted answer worth `altMult` times the value (or the wager, for Daily Doubles and Final Jeopardy); on the host panel it gets its own button (key `V`). Wrong answers always cost the normal value.
 
-`allplay: true` makes an **Everyone plays** clue: each player secretly wagers $0 up to the clue's value (or sits out), sees the clue, types a response on their phone, and you judge each one (right adds the wager, wrong subtracts it). It uses the Final Jeopardy writing time from Settings. `loop` makes a video or audio clue repeat. You can have any number of rounds, categories and rows. Games are stored in the browser (IndexedDB), so export a `.zip` to back one up or move it to another PC.
+`allplay: true` makes an **Everyone plays** clue: each player secretly wagers $0 up to the clue's value (or sits out), sees the clue, types a response on their phone, and you judge each one (right adds the wager, wrong subtracts it). It uses the Final Jeopardy writing time from Settings. `loop` makes a video or audio clue repeat.
+
+- `music`: an audio track that plays together with the clue's media (a song over a silent video). Play/Pause/Restart on the host panel control both.
+- `answerMedia`: an image, video or audio shown when you reveal the correct response.
+- Final Jeopardy: `responseType` `"image"` has players send a picture from their phone (shrunk to 1600 px before sending); `scoring` `"points"` skips wagers, lets everyone play, and you type the points for each player; `time` overrides the writing time in seconds. The reveal shows your correct response first, then each player's response next to it. You can have any number of rounds, categories and rows. Games are stored in the browser (IndexedDB), so export a `.zip` to back one up or move it to another PC.
 
 ## Networking notes
 

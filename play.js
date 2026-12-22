@@ -139,6 +139,31 @@ function renderReq(v) {
         if (!(a >= C.view.req.min && a <= C.view.req.max)) { $('#wst').textContent = `Must be between ${fmt(C.view.req.min)} and ${fmt(C.view.req.max)}.`; return; }
         C.conn.send({ t: 'wager', amount: a }); $('#wamt').blur();
       };
+    } else if (r.kind === 'image') {
+      box.innerHTML = `<form class="panel" id="imf"><h3>${esc(r.title || 'Final Jeopardy')}</h3><p>Category: <b>${esc(r.category || v.final?.category)}</b></p>
+        <label for="imgin">Your picture (take a photo or pick one)</label><input type="file" id="imgin" accept="image/*">
+        <img id="imgprev" alt="" style="max-width:100%;max-height:38vh;display:none;border-radius:8px;margin-top:.6rem">
+        <label for="atext">Note (optional)</label><textarea id="atext" maxlength="200" rows="2" style="min-height:3em"></textarea>
+        <div class="row" style="margin-top:.6rem"><span id="aleft" class="mute grow"></span><button class="primary big" id="imsend" disabled>Send picture</button></div>
+        <p class="small" id="ast"></p></form>`;
+      const t = $('#atext'); t.value = r.value || '';
+      const sendNote = () => C.conn?.open && C.conn.send({ t: 'final', text: t.value });
+      t.oninput = JP.debounce(sendNote, 250);
+      let pic = null;
+      $('#imgin').onchange = async e => {
+        const f = e.target.files[0]; if (!f) return;
+        $('#ast').textContent = 'Preparing picture...';
+        try { pic = await shrinkImage(f); } catch { $('#ast').textContent = 'Could not read that picture. Try another one.'; return; }
+        const pv = $('#imgprev'); pv.src = URL.createObjectURL(pic); pv.style.display = 'block';
+        $('#imsend').disabled = false; $('#ast').textContent = `Ready (${Math.round(pic.size / 1024)} KB). Tap Send picture.`;
+      };
+      $('#imf').onsubmit = async e => {
+        e.preventDefault(); if (!pic || !C.conn?.open) return;
+        $('#imsend').disabled = true; $('#ast').textContent = 'Sending...';
+        C.conn.send({ t: 'finalImage', data: await pic.arrayBuffer(), mime: pic.type });
+        sendNote(); C.sentPic = true;
+        setTimeout(() => { if ($('#imsend')) $('#imsend').disabled = false; }, 1500);
+      };
     } else if (r.kind === 'answer') {
       box.innerHTML = `<form class="panel" id="af"><h3>${esc(r.title || 'Final Jeopardy')}</h3><p>Category: <b>${esc(r.category || v.final?.category)}</b></p>
         <label for="atext">Your response (watch the stream for the clue)</label><textarea id="atext" maxlength="200" placeholder="What is..."></textarea>
@@ -150,7 +175,16 @@ function renderReq(v) {
       $('#af').onsubmit = e => { e.preventDefault(); send(); $('#ast').textContent = 'Sent. You can still edit until time runs out.'; };
     }
   }
+  if (r && r.kind === 'image' && $('#ast') && r.hasImage && C.sentPic) $('#ast').innerHTML = '<b>Picture received by the host.</b> You can send a new one until time runs out; the last one counts.';
   if (r && r.kind === 'wager' && $('#wst')) $('#wst').innerHTML = r.value == null ? '' : r.value === 0 && r.allowSkip ? '<b>Sitting this one out.</b> You can still wager until the host continues.' : `<b>Locked in: ${fmt(r.value)}</b>. You can change it until the host continues.`;
+}
+// downscale a photo so it travels quickly over the connection (max 1600 px, JPEG on white)
+async function shrinkImage(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bmp, 0, 0, cv.width, cv.height);
+  return new Promise(res => cv.toBlob(res, 'image/jpeg', 0.86));
 }
 setInterval(() => {
   const el = $('#aleft'); if (!el || C.leftVal == null) return;

@@ -106,7 +106,7 @@ function renderRound() {
     const sel = E.sel && E.sel.c === ci && E.sel.i === i;
     h += `<div class="cell ${sel ? 'sel' : ''} ${empty ? 'empty' : ''} ${incomplete ? 'warn' : ''}" data-c="${ci}" data-i="${i}" title="${incomplete ? 'Missing answer' : ''}">
       <div class="v">${JP.fmt(+q.value || 0)}</div><div class="s">${esc(q.clue)}</div>
-      <div class="b">${q.media ? `<span>${q.media.type}</span>` : ''}${JP.hasAlt(q) ? `<span>alt x${JP.altMult(q)}</span>` : ''}${q.dd ? '<span class="dd">DD</span>' : ''}${q.allplay ? '<span class="dd">ALL</span>' : ''}</div></div>`;
+      <div class="b">${q.media ? `<span>${q.media.type}</span>` : ''}${q.music ? '<span>music</span>' : ''}${q.answerMedia ? '<span>resp media</span>' : ''}${JP.hasAlt(q) ? `<span>alt x${JP.altMult(q)}</span>` : ''}${q.dd ? '<span class="dd">DD</span>' : ''}${q.allplay ? '<span class="dd">ALL</span>' : ''}</div></div>`;
   });
   $('#gridWrap').innerHTML = h + '</div>';
   JP.$$('img[data-thumb]').forEach(async im => { im.src = await mediaUrl(im.dataset.thumb); });
@@ -192,12 +192,13 @@ async function renderForm() {
     <label>Correct response (host only)</label><input id="f_answer" value="${esc(q.answer)}">
     <div class="row"><div class="grow"><label>Alternate response (optional)</label><input id="f_alt" value="${esc(q.altAnswer || '')}" placeholder="Also accepted, worth a different amount"></div>
       <div style="width:6.5em"><label>Multiplier</label><input id="f_mult" type="number" step="0.1" min="0.1" value="${JP.altMult(q)}"></div></div>
-    <label>Media (image, video or audio)</label>
-    <div class="row"><input type="file" id="f_file" accept="image/*,video/*,audio/*" class="hidden">
-      <button class="sm" id="f_pick">${q.media ? 'Replace' : 'Add'} media</button>
-      ${q.media ? `<span class="small mute grow">${esc(q.media.name || q.media.file)} (${q.media.type})</span><button class="sm bad" id="f_rm">Remove</button>` : ''}</div>
-    ${q.media && q.media.type !== 'image' ? `<label class="inline" style="margin-top:.5rem"><input type="checkbox" id="f_loop" ${q.media.loop ? 'checked' : ''}> Loop ${q.media.type}</label>` : ''}
-    <div class="preview" id="f_prev"></div>
+    ${mediaHTML(q, 'media', 'Clue media (image, video or audio)')}
+    ${mediaHTML(q, 'music', 'Music (optional audio that plays along with the clue media, e.g. a song over a silent video)', 'audio/*')}
+    ${mediaHTML(q, 'answerMedia', 'Response media (optional, shown when you reveal the answer)')}
+    ${fin ? `<label>Players respond with</label><select id="f_rtype"><option value="text">Typed text</option><option value="image" ${q.responseType === 'image' ? 'selected' : ''}>An image (photo or picture from their phone)</option></select>
+      <label>Scoring</label><select id="f_scoring"><option value="wager">Wagers (classic)</option><option value="points" ${q.scoring === 'points' ? 'selected' : ''}>I give each player points (no wagers, everyone plays)</option></select>
+      <label>Time limit in seconds (0 = use the host setting)</label><input id="f_time" type="number" min="0" max="3600" step="10" value="${+q.time || 0}">
+      <p class="help">On the board, your correct response is revealed first, then each player's.</p>` : ''}
     ${fin ? '' : `<div class="row" style="margin-top:1rem"><button class="sm" id="f_prevclue">&larr; Prev</button><button class="sm" id="f_next">Next &rarr;</button><span class="grow"></span><button class="sm" id="f_clear">Clear clue</button></div>`}`;
   const bind = (id, fn) => { const el = $('#' + id); if (el) el.oninput = e => { fn(e.target); changed(); renderRound(); }; };
   bind('f_category', el => q.category = el.value);
@@ -208,20 +209,10 @@ async function renderForm() {
   bind('f_mult', el => q.altMult = +el.value > 0 ? +el.value : 1.5);
   const dd = $('#f_dd'); if (dd) dd.onchange = () => { q.dd = dd.checked; if (q.dd) q.allplay = false; changed(); renderRound(); renderForm(); };
   const ap = $('#f_ap'); if (ap) ap.onchange = () => { q.allplay = ap.checked; if (q.allplay) q.dd = false; changed(); renderRound(); renderForm(); };
-  const lp = $('#f_loop'); if (lp) lp.onchange = () => { q.media.loop = lp.checked; changed(); };
-  $('#f_pick').onclick = () => $('#f_file').click();
-  $('#f_file').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    const type = JP.mediaType(f.type || JP.guessMime(f.name));
-    if (!type) return alert('That file is not an image, video or audio file.');
-    if (f.size > 150e6 && !confirm(`This file is ${(f.size / 1e6).toFixed(0)} MB. Large files make the .zip big. Use it anyway?`)) return;
-    const ext = (f.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const file = 'm_' + JP.uid(8) + '.' + ext;
-    await JP.putMedia(E.game.id, file, f);
-    q.media = { file, type, name: f.name };
-    changed(); renderRound(); renderForm();
-  };
-  const rm = $('#f_rm'); if (rm) rm.onclick = () => { q.media = null; changed(); renderRound(); renderForm(); };
+  bindMedia(q, 'media'); bindMedia(q, 'music'); bindMedia(q, 'answerMedia');
+  const rt = $('#f_rtype'); if (rt) rt.onchange = () => { q.responseType = rt.value; changed(); };
+  const sc = $('#f_scoring'); if (sc) sc.onchange = () => { q.scoring = sc.value; changed(); };
+  bind('f_time', el => q.time = Math.max(0, Math.round(+el.value || 0)));
   const step = d => {
     const cats = E.game.data.rounds[E.tab].categories; let { c, i } = E.sel;
     i += d; if (i >= cats[c].clues.length) { i = 0; c = (c + 1) % cats.length; } if (i < 0) { c = (c - 1 + cats.length) % cats.length; i = cats[c].clues.length - 1; }
@@ -229,13 +220,40 @@ async function renderForm() {
   };
   if (!fin) {
     $('#f_next').onclick = () => step(1); $('#f_prevclue').onclick = () => step(-1);
-    $('#f_clear').onclick = () => { if (!confirm('Clear this clue?')) return; Object.assign(q, { clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, dd: false, allplay: false }); changed(); renderRound(); renderForm(); };
+    $('#f_clear').onclick = () => { if (!confirm('Clear this clue?')) return; Object.assign(q, { clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, music: null, answerMedia: null, dd: false, allplay: false }); changed(); renderRound(); renderForm(); };
   }
-  if (q.media) {
-    const url = await mediaUrl(q.media.file), t = q.media.type;
-    $('#f_prev').innerHTML = !url ? '<p class="mute small">Media file missing.</p>'
+  for (const k of ['media', 'music', 'answerMedia']) if (q[k]) {
+    const url = await mediaUrl(q[k].file), t = q[k].type, box = $('#prev_' + k); if (!box) continue;
+    box.innerHTML = !url ? '<p class="mute small">Media file missing.</p>'
       : t === 'image' ? `<img src="${url}">` : t === 'video' ? `<video src="${url}" controls></video>` : `<audio src="${url}" controls></audio>`;
   }
+}
+// media picker for a clue field ('media' or 'answerMedia')
+function mediaHTML(q, k, label, accept = 'image/*,video/*,audio/*') {
+  const m = q[k];
+  return `<label>${label}</label>
+    <div class="row"><input type="file" id="file_${k}" accept="${accept}" class="hidden">
+      <button class="sm" id="pick_${k}">${m ? 'Replace' : 'Add'}</button>
+      ${m ? `<span class="small mute grow">${esc(m.name || m.file)} (${m.type})</span><button class="sm bad" id="rm_${k}">Remove</button>` : ''}</div>
+    ${m && m.type !== 'image' ? `<label class="inline" style="margin-top:.5rem"><input type="checkbox" id="loop_${k}" ${m.loop ? 'checked' : ''}> Loop ${m.type}</label>` : ''}
+    <div class="preview" id="prev_${k}"></div>`;
+}
+function bindMedia(q, k) {
+  $('#pick_' + k).onclick = () => $('#file_' + k).click();
+  $('#file_' + k).onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const type = JP.mediaType(f.type || JP.guessMime(f.name));
+    if (!type) return alert('That file is not an image, video or audio file.');
+    if (k === 'music' && type !== 'audio') return alert('Music has to be an audio file (mp3, ogg, wav, m4a...).');
+    if (f.size > 150e6 && !confirm(`This file is ${(f.size / 1e6).toFixed(0)} MB. Large files make the .zip big. Use it anyway?`)) return;
+    const ext = (f.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const file = 'm_' + JP.uid(8) + '.' + ext;
+    await JP.putMedia(E.game.id, file, f);
+    q[k] = { file, type, name: f.name };
+    changed(); renderRound(); renderForm();
+  };
+  const rm = $('#rm_' + k); if (rm) rm.onclick = () => { q[k] = null; changed(); renderRound(); renderForm(); };
+  const lp = $('#loop_' + k); if (lp) lp.onchange = () => { q[k].loop = lp.checked; changed(); };
 }
 
 /* ---------------- boot ---------------- */

@@ -212,7 +212,8 @@ function goFinal() {
   if (!H.game.data.final.clue && !H.game.data.final.media) return toast('This game has no Final Jeopardy clue');
   snap('start final');
   s.phase = 'final_cat'; s.cur = null; s.showAnswer = false; s.timer = null; s.lastResult = null; resetBuzz();
-  s.fin = { eligible: s.players.filter(p => p.score > 0).map(p => p.id), wagers: {}, answers: {}, open: null, order: [], idx: 0, stage: 0, judged: {} };
+  const pts = H.game.data.final.scoring === 'points';
+  s.fin = { eligible: s.players.filter(p => pts || p.score > 0).map(p => p.id), wagers: {}, answers: {}, images: {}, deltas: {}, mults: {}, open: null, order: [], idx: 0, stage: 0, judged: {} };
   commit();
 }
 const finMax = pid => Math.max(0, P(pid)?.score || 0);
@@ -223,24 +224,26 @@ function setFinalWager(pid, amt) {
 }
 function showFinalClue() {
   const s = S(), f = s.fin; if (s.phase !== 'final_cat') return;
-  const missing = f.eligible.filter(id => f.wagers[id] == null).map(id => P(id)?.name);
-  if (!f.eligible.length && !confirm('Nobody is playing Final Jeopardy (no one has a positive score). Show the clue anyway?')) return;
+  const pts = finPoints();
+  const missing = pts ? [] : f.eligible.filter(id => f.wagers[id] == null).map(id => P(id)?.name);
+  if (!f.eligible.length && !confirm('Nobody is playing Final Jeopardy. Show the clue anyway?')) return;
   if (missing.length && !confirm(`No wager yet from: ${missing.join(', ')}. They will wager $0. Continue?`)) return;
   snap('show final clue');
   f.eligible.forEach(id => { if (f.wagers[id] == null) f.wagers[id] = 0; });
   s.phase = 'final_clue'; f.open = 'answer';
-  const t = s.settings.finalTimer; s.timer = t ? { end: Date.now() + t * 1000, dur: t * 1000, kind: 'final' } : null;
+  const t = +H.game.data.final.time || s.settings.finalTimer; s.timer = t ? { end: Date.now() + t * 1000, dur: t * 1000, kind: 'final' } : null;
   commit();
 }
 function lockFinal() {
   const s = S(), f = s.fin; if (s.phase !== 'final_clue') return;
   f.open = 'closed'; s.phase = 'final_judge'; s.timer = null;
   f.order = [...f.eligible].sort((a, b) => (P(a)?.score || 0) - (P(b)?.score || 0));
-  f.idx = 0; f.stage = 0; commit();
+  f.idx = -1; f.stage = 0; s.showAnswer = true; commit();   // idx -1: the board shows the correct response first
 }
 function finalStep() {
   const s = S(), f = s.fin; if (s.phase !== 'final_judge') return;
   if (f.idx >= f.order.length) return endGame();
+  if (f.idx === -1) { f.idx = 0; f.stage = 0; commit(); return; }
   if (f.stage === 0) { f.stage = 1; commit(); }
   else if (f.stage === 2) { f.idx++; f.stage = 0; commit(); }
 }
@@ -248,8 +251,33 @@ function judgeFinal(ok, mult = 1) {
   const s = S(), f = s.fin, pid = f.order[f.idx]; if (!pid || f.stage !== 1) return;
   const p = P(pid), w = f.wagers[pid] || 0;
   snap(`final ${ok ? 'correct' + (mult !== 1 ? ' x' + mult : '') : 'incorrect'} (${p?.name})`);
-  if (p) p.score += ok ? Math.round(w * mult) : -w;
-  f.judged[pid] = ok; f.mults = f.mults || {}; f.mults[pid] = ok ? mult : 1; f.stage = 2; commit();
+  const d = ok ? Math.round(w * mult) : -w;
+  if (p) p.score += d;
+  f.judged[pid] = ok; f.mults = f.mults || {}; f.mults[pid] = ok ? mult : 1; f.deltas = f.deltas || {}; f.deltas[pid] = d; f.stage = 2;
+  s.lastResult = { id: pid, delta: d }; commit();
+}
+// host awards any number of points (points mode, or a custom amount in wager mode)
+function finalPoints(pts) {
+  const s = S(), f = s.fin, pid = f.order[f.idx]; if (!pid || f.stage !== 1) return;
+  pts = Math.round(+pts); if (!Number.isFinite(pts)) return toast('Type a number of points');
+  const p = P(pid);
+  snap(`final ${pts >= 0 ? '+' : ''}${pts} (${p?.name})`);
+  if (p) p.score += pts;
+  f.judged[pid] = pts > 0; f.mults = f.mults || {}; f.mults[pid] = 1; f.deltas = f.deltas || {}; f.deltas[pid] = pts; f.stage = 2;
+  s.lastResult = { id: pid, delta: pts }; commit();
+}
+const finPoints = () => H.game.data.final.scoring === 'points';
+const finImage = () => H.game.data.final.responseType === 'image';
+async function onFinalImage(pid, m) {
+  const f = S().fin;
+  if (S().phase !== 'final_clue' || !f || f.open !== 'answer' || !f.eligible.includes(pid) || !finImage()) return;
+  const data = m.data instanceof ArrayBuffer || ArrayBuffer.isView(m.data) ? m.data : null;   // PeerJS may deliver a Uint8Array
+  if (!data || data.byteLength > 12e6) return;
+  const mime = /^image\/(png|jpeg|webp|gif)$/.test(m.mime) ? m.mime : 'image/jpeg';
+  const file = `resp_${pid}_${Date.now()}.${mime.split('/')[1].replace('jpeg', 'jpg')}`;
+  await JP.putMedia(H.game.id, file, new Blob([data], { type: mime }));
+  f.images = f.images || {}; f.images[pid] = file;
+  commit();
 }
 function endGame() { const s = S(); snap('finish game'); s.phase = 'end'; s.timer = null; commit(); }
 
@@ -326,6 +354,7 @@ function onMsg(conn, m) {
   if (m.t === 'pong') { H.rtt[pid] = Math.round(performance.now() - m.ts); return; }
   if (m.t === 'buzz') return onBuzz(pid, m);
   if (m.t === 'wager') { if (S().phase === 'dd_wager') setDDWager(pid, m.amount); else if (S().phase === 'ap_wager') setAPWager(pid, m.amount); else if (S().fin?.open === 'wager') setFinalWager(pid, m.amount); return; }
+  if (m.t === 'finalImage') { onFinalImage(pid, m); return; }
   if (m.t === 'final') {
     const a = S().ap;
     if (S().phase === 'ap_clue' && a && a.open === 'answer' && (a.wagers[pid] || 0) > 0) { a.answers[pid] = String(m.text || '').slice(0, 200); save(); renderHost(); return; }
@@ -359,13 +388,14 @@ function viewFor(pid) {
   if (f && s.phase.startsWith('final')) {
     const el = f.eligible.includes(pid);
     v.final = { category: H.game.data.final.category, eligible: el };
-    if (s.phase === 'final_cat') {
+    if (s.phase === 'final_cat' && finPoints()) v.msg = el ? 'Final Jeopardy is next. No wagers: the host awards points.' : 'Watch along.';
+    else if (s.phase === 'final_cat') {
       if (el && f.open === 'wager') v.req = { kind: 'wager', ctx: 'final', min: 0, max: finMax(pid), value: f.wagers[pid] ?? null };
       v.msg = el ? (f.open === 'wager' ? 'Final Jeopardy. Wager secretly.' : 'Final Jeopardy is next. Wagers open soon.') : 'Final Jeopardy: you need a positive score to play. Watch along.';
     }
     if (s.phase === 'final_clue') {
-      if (el) v.req = { kind: 'answer', value: f.answers[pid] || '', left: s.timer ? Math.max(0, s.timer.end - Date.now()) : null };
-      v.msg = el ? 'Write your response.' : 'Watch along.';
+      if (el) v.req = { kind: finImage() ? 'image' : 'answer', value: f.answers[pid] || '', hasImage: !!(f.images || {})[pid], left: s.timer ? Math.max(0, s.timer.end - Date.now()) : null, title: 'Final Jeopardy', category: H.game.data.final.category };
+      v.msg = el ? (finImage() ? 'Send your picture.' : 'Write your response.') : 'Watch along.';
     }
     if (s.phase === 'final_judge') v.msg = 'Responses locked. Revealing...';
   }
@@ -381,7 +411,7 @@ function viewFor(pid) {
     }
     if (s.phase === 'ap_judge') v.msg = pid in a.judged ? `${a.judged[pid] ? 'Correct' : 'Incorrect'}: ${fmt(a.deltas[pid])}` : w > 0 ? 'Responses locked. Judging...' : 'You sat this one out.';
   }
-  if (s.phase === 'end') v.msg = 'Game over!';
+  if (s.phase === 'end') { const top = Math.max(...s.players.map(x => x.score)); v.msg = p && p.score === top ? 'Game over. You won!' : 'Game over!'; }
   return v;
 }
 function sendViews() {
@@ -405,19 +435,23 @@ function boardState() {
     const q = clueAt(s.cur.r, s.cur.c, s.cur.i);
     const cat = g.rounds[s.cur.r].categories[s.cur.c];
     bs.clue = { key: key(s.cur.r, s.cur.c, s.cur.i), cat: cat.name, catImage: cat.image ? cat.image.file : null, value: s.cur.value, dd: s.cur.dd, text: q.clue, media: q.media,
+      music: q.music || null, answerMedia: s.showAnswer ? q.answerMedia || null : null,
       answer: s.showAnswer ? q.answer : null, alt: s.showAnswer && JP.hasAlt(q) ? { text: q.altAnswer, mult: JP.altMult(q) } : null };
   }
   if (s.phase.startsWith('dd')) bs.dd = { name: P(s.dd.playerId)?.name || '', wager: s.dd.wager };
   if (s.fin && s.phase.startsWith('final')) {
     const f = s.fin, F = g.final;
     bs.final = {
-      category: F.category, clue: s.phase === 'final_cat' ? null : { key: 'final', text: F.clue, media: F.media },
-      answer: s.showAnswer ? F.answer : null, alt: s.showAnswer && JP.hasAlt(F) ? { text: F.altAnswer, mult: JP.altMult(F) } : null,
+      category: F.category, clue: s.phase === 'final_cat' ? null : { key: 'final', text: F.clue, media: F.media, music: F.music || null },
+      answer: s.showAnswer ? F.answer : null, answerMedia: s.showAnswer ? F.answerMedia : null, mode: F.scoring === 'points' ? 'points' : 'wager', alt: s.showAnswer && JP.hasAlt(F) ? { text: F.altAnswer, mult: JP.altMult(F) } : null,
       wagersIn: f.eligible.filter(id => f.wagers[id] != null).length, eligible: f.eligible.length, open: f.open
     };
     if (s.phase === 'final_judge') {
       const pid = f.order[f.idx];
-      bs.final.reveal = pid ? { name: P(pid)?.name, stage: f.stage, answer: f.stage >= 1 ? (f.answers[pid] || '') : null, wager: f.stage >= 2 ? f.wagers[pid] || 0 : null, correct: f.stage >= 2 ? f.judged[pid] : null, mult: f.stage >= 2 ? (f.mults || {})[pid] || 1 : null, n: f.idx + 1, of: f.order.length } : { done: true };
+      bs.final.reveal = f.idx === -1 ? { intro: true } : pid ? {
+        name: P(pid)?.name, stage: f.stage, answer: f.stage >= 1 ? (f.answers[pid] || '') : null, image: f.stage >= 1 ? (f.images || {})[pid] || null : null,
+        wager: f.stage >= 2 && !finPoints() ? f.wagers[pid] || 0 : null, delta: f.stage >= 2 ? (f.deltas || {})[pid] ?? null : null,
+        correct: f.stage >= 2 ? f.judged[pid] : null, mult: f.stage >= 2 ? (f.mults || {})[pid] || 1 : null, n: f.idx + 1, of: f.order.length } : { done: true };
     }
   }
   if (s.phase.startsWith('ap_') && s.ap) {
@@ -479,8 +513,18 @@ function clueBlock(q, value, cat, extra = '') {
   const m = q.media;
   return `<div class="mute small">${esc(cat)}${value != null ? ' &middot; ' + fmt(value) : ''}</div>
     <div class="clue">${esc(q.clue) || '<span class="mute">(media only)</span>'}</div>
-    ${m ? `<div class="row small" style="margin-top:.5rem"><span class="mute">${m.type}: ${esc(m.name || m.file)}</span><button class="sm" data-media="play">Play</button><button class="sm" data-media="pause">Pause</button><button class="sm" data-media="restart">Restart</button><button class="sm" data-media="toggle-hide">Hide/show</button></div>` : ''}
+    ${m || q.music || q.answerMedia ? `<div class="row small" style="margin-top:.5rem"><span class="mute">${[m && m.type + ': ' + esc(m.name || m.file), q.music && 'music: ' + esc(q.music.name || q.music.file), q.answerMedia && 'response ' + q.answerMedia.type + ': ' + esc(q.answerMedia.name || q.answerMedia.file)].filter(Boolean).join(' &middot; ')}</span><button class="sm" data-media="play">Play</button><button class="sm" data-media="pause">Pause</button><button class="sm" data-media="restart">Restart</button>${m ? '<button class="sm" data-media="toggle-hide">Hide/show</button>' : ''}</div>` : ''}
     <div class="answer"><small>Correct response${S().showAnswer ? ' (shown on board)' : ''}</small>${esc(q.answer) || '<span class="mute">(none written)</span>'}${altLine(q)}</div>${extra}`;
+}
+// a Final response cell: text and/or a thumbnail of the submitted picture (click to open full size)
+const respCell = (f, id) => `${esc(f.answers[id] || '')}${(f.images || {})[id] ? ` <a data-respimg="${esc(f.images[id])}" target="_blank"><img data-respimg="${esc(f.images[id])}" style="max-height:70px;max-width:140px;vertical-align:middle;border-radius:4px"></a>` : ''}`;
+H.respUrls = {};
+async function fillRespImgs() {
+  for (const el of $$('[data-respimg]')) {
+    const f = el.dataset.respimg;
+    if (!H.respUrls[f]) { const b = await JP.getMedia(H.game.id, f); if (b) H.respUrls[f] = URL.createObjectURL(b); }
+    if (H.respUrls[f]) { if (el.tagName === 'IMG') el.src = H.respUrls[f]; else el.href = H.respUrls[f]; }
+  }
 }
 const altLine = q => JP.hasAlt(q) ? `<div style="font-size:1rem;margin-top:.35rem">Also accepted: ${esc(q.altAnswer)} <span class="mute">(x${JP.altMult(q)})</span></div>` : '';
 // Correct button(s): a second one appears when the clue has an alternate answer
@@ -528,29 +572,34 @@ function renderAction() {
       <div class="acts">${correctBtns(q, !s.cur.done)}<button class="big bad" data-act="wrong" ${s.cur.done ? 'disabled' : ''}>Incorrect <kbd>X</kbd></button></div>
       <div class="acts"><button data-act="reveal" ${s.showAnswer ? 'disabled' : ''}>Reveal answer <kbd>R</kbd></button><button data-act="board">Back to board <kbd>B</kbd></button></div>`;
   } else if (s.phase === 'final_cat') {
-    const f = s.fin, F = H.game.data.final;
+    const f = s.fin, F = H.game.data.final, pts = finPoints();
     h = `<h2>Final Jeopardy</h2><p>Category: <b>${esc(F.category)}</b></p>
-      <table class="t"><tr><th>Plays</th><th>Player</th><th>Score</th><th>Wager</th></tr>
+      <p class="small mute">Responses: ${finImage() ? 'an image from each phone' : 'typed text'} &middot; Scoring: ${pts ? 'you give points' : 'wagers'} &middot; Time: ${+F.time || s.settings.finalTimer}s</p>
+      <table class="t"><tr><th>Plays</th><th>Player</th><th>Score</th>${pts ? '' : '<th>Wager</th>'}</tr>
       ${s.players.map(p => `<tr><td><input type="checkbox" data-elig="${p.id}" ${f.eligible.includes(p.id) ? 'checked' : ''}></td><td>${esc(p.name)}</td><td>${fmt(p.score)}</td>
-        <td>${f.eligible.includes(p.id) ? (f.wagers[p.id] != null ? '<b>locked in</b> <span class="mute small">(' + fmt(f.wagers[p.id]) + ')</span>' : `<span class="mute">waiting</span>`) + ` <button class="sm" data-fwset="${p.id}">set</button>` : '<span class="mute">-</span>'}</td></tr>`).join('')}
+        ${pts ? '' : `<td>${f.eligible.includes(p.id) ? (f.wagers[p.id] != null ? '<b>locked in</b> <span class="mute small">(' + fmt(f.wagers[p.id]) + ')</span>' : `<span class="mute">waiting</span>`) + ` <button class="sm" data-fwset="${p.id}">set</button>` : '<span class="mute">-</span>'}</td>`}</tr>`).join('')}
       </table>
-      <p class="help">Players need a positive score to play; tick a box to override. Wager amounts are never shown on the board until the reveal.</p>
-      <div class="acts"><button class="big warn" data-act="fopen" ${f.open === 'wager' ? 'disabled' : ''}>${f.open === 'wager' ? 'Wagers open' : 'Open wagers'}</button>
+      <p class="help">${pts ? 'Everyone plays; no wagers. You award points after seeing each response.' : 'Players need a positive score to play; tick a box to override. Wager amounts are never shown on the board until the reveal.'}</p>
+      <div class="acts">${pts ? '' : `<button class="big warn" data-act="fopen" ${f.open === 'wager' ? 'disabled' : ''}>${f.open === 'wager' ? 'Wagers open' : 'Open wagers'}</button>`}
       <button class="big primary" data-act="fclue">Show clue (Enter)</button></div>`;
   } else if (s.phase === 'final_clue') {
-    const f = s.fin, F = H.game.data.final;
-    h = `<h2>Final Jeopardy: writing</h2>${clueBlock(F, null, F.category)}
+    const f = s.fin, F = H.game.data.final, pts = finPoints();
+    h = `<h2>Final Jeopardy: ${finImage() ? 'pictures' : 'writing'}</h2>${clueBlock(F, null, F.category)}
       ${s.timer ? `<p>Time left: <b id="timerLeft"></b></p>` : ''}
-      <table class="t"><tr><th>Player</th><th>Wager</th><th>Response so far</th></tr>${f.eligible.map(id => `<tr><td>${esc(P(id)?.name)}</td><td>${fmt(f.wagers[id] || 0)}</td><td>${esc(f.answers[id] || '')}</td></tr>`).join('')}</table>
+      <table class="t"><tr><th>Player</th>${pts ? '' : '<th>Wager</th>'}<th>Response so far</th></tr>${f.eligible.map(id => `<tr><td>${esc(P(id)?.name)}</td>${pts ? '' : `<td>${fmt(f.wagers[id] || 0)}</td>`}<td>${respCell(f, id)}</td></tr>`).join('')}</table>
       <div class="acts"><button class="big primary" data-act="flock">Lock responses (Enter)</button></div>`;
   } else if (s.phase === 'final_judge') {
-    const f = s.fin, F = H.game.data.final, pid = f.order[f.idx];
-    h = `<h2>Final Jeopardy: reveal</h2><div class="answer"><small>Correct response</small>${esc(F.answer)}${altLine(F)}</div>
-      <table class="t"><tr><th>Player</th><th>Response</th><th>Wager</th><th>Result</th></tr>${f.order.map((id, n) => `<tr class="${n === f.idx ? 'cur-row' : ''}"><td>${esc(P(id)?.name)}</td><td>${esc(f.answers[id] || '(blank)')}</td><td>${fmt(f.wagers[id] || 0)}</td><td>${id in f.judged ? (f.judged[id] ? 'correct' + ((f.mults || {})[id] > 1 || (f.mults || {})[id] < 1 ? ' x' + f.mults[id] : '') : 'wrong') : ''}</td></tr>`).join('')}</table>`;
-    if (pid) h += `<p>Now: <b>${esc(P(pid)?.name)}</b> (${['name shown', 'response shown', 'judged'][f.stage]})</p>
+    const f = s.fin, F = H.game.data.final, pid = f.order[f.idx], pts = finPoints();
+    const res = id => id in f.judged ? `${f.judged[id] ? 'correct' : 'wrong'} (${fmt((f.deltas || {})[id] ?? 0)})` : '';
+    h = `<h2>Final Jeopardy: reveal</h2><div class="answer"><small>Correct response</small>${esc(F.answer)}${altLine(F)}${F.answerMedia ? `<div class="small mute">+ ${F.answerMedia.type}: ${esc(F.answerMedia.name || F.answerMedia.file)}</div>` : ''}</div>
+      <table class="t"><tr><th>Player</th><th>Response</th>${pts ? '' : '<th>Wager</th>'}<th>Result</th></tr>${f.order.map((id, n) => `<tr class="${n === f.idx ? 'cur-row' : ''}"><td>${esc(P(id)?.name)}</td><td>${respCell(f, id) || '(blank)'}</td>${pts ? '' : `<td>${fmt(f.wagers[id] || 0)}</td>`}<td>${res(id)}</td></tr>`).join('')}</table>`;
+    if (f.idx === -1) h += `<p>The board is showing <b>your correct response</b>.</p><div class="acts"><button class="big primary" data-act="fstep">Reveal the first player (Enter)</button></div>`;
+    else if (pid) h += `<p>Now: <b>${esc(P(pid)?.name)}</b> (${['name shown', 'response shown', 'scored'][f.stage]})</p>
       <div class="acts">${f.stage === 0 ? `<button class="big primary" data-act="fstep">Show their response (Enter)</button>` : ''}
-      ${f.stage === 1 ? `${correctBtns(F, true)}<button class="big bad" data-act="wrong">Incorrect <kbd>X</kbd></button>` : ''}
-      ${f.stage === 2 ? `<button class="big primary" data-act="fstep">${f.idx + 1 < f.order.length ? 'Next player' : 'Done'} (Enter)</button>` : ''}</div>`;
+      ${f.stage === 1 && !pts ? `${correctBtns(F, true)}<button class="big bad" data-act="wrong">Incorrect <kbd>X</kbd></button>` : ''}
+      ${f.stage === 1 ? `<span class="row"><input id="fpts" type="number" step="100" placeholder="${pts ? 'Points' : 'Custom points'}" style="width:9em"><button class="${pts ? 'big primary' : ''}" data-act="fpts">${pts ? 'Give points (Enter)' : 'Give custom'}</button></span>` : ''}
+      ${f.stage === 2 ? `<button class="big primary" data-act="fstep">${f.idx + 1 < f.order.length ? 'Next player' : 'Done'} (Enter)</button>` : ''}</div>
+      ${f.stage === 1 ? `<p class="help">${pts ? 'Any number, negative to take points away.' : 'Custom points override the wager for this player (negative to take away).'}</p>` : ''}`;
     else h += `<p>All responses revealed.</p>`;
     h += `<div class="acts"><button data-act="reveal">${s.showAnswer ? 'Hide' : 'Show'} correct response on board <kbd>R</kbd></button><button class="primary" data-act="end">Final standings</button></div>`;
   } else if (s.phase === 'ap_wager') {
@@ -577,6 +626,12 @@ function renderAction() {
       <div class="acts"><button data-act="exit">Back to game list</button></div>`;
   }
   A.innerHTML = h;
+  fillRespImgs();
+  const fp = $('#fpts');
+  if (fp) {
+    fp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); finalPoints(fp.value); } };
+    if (finPoints() && !(document.activeElement && document.activeElement.matches('input, textarea, select'))) fp.focus();
+  }
   const who = $('#ddWho'); if (who) who.onchange = () => { s.dd.playerId = who.value; s.dd.wager = null; commit(); };
 }
 function renderPlayers() {
@@ -627,6 +682,7 @@ document.addEventListener('click', e => {
     case 'fstep': return finalStep();
     case 'end': return endGame();
     case 'apclue': return apShowClue();
+    case 'fpts': return finalPoints($('#fpts').value);
     case 'aplock': return apLock();
     case 'apres': return apResults();
     case 'exit': return exitGame();
@@ -711,6 +767,7 @@ async function startGame(gameId) {
   const g = await JP.getGame(gameId); if (!g) return alert('Game not found');
   if (!g.data.rounds.some(r => r.categories.some(c => c.clues.some(playable)))) return alert('This game has no clues yet. Fill it in with the editor first.');
   const st = newState(gameId);
+  JP.deleteMediaPrefix(gameId, 'resp_').catch(() => {});   // pictures sent in an earlier game
   // keep the same players (with zeroed scores) if they are still connected from a previous game
   if (H.st) st.players = H.st.players.map(p => ({ ...p, score: 0 }));
   st.controlId = st.players[0]?.id || null;

@@ -97,7 +97,7 @@ JP.newRound = (name, base, cats = 6, rows = 5) => ({
     clues: Array.from({ length: rows }, (_, i) => JP.newClue(base * (i + 1)))
   }))
 });
-JP.newClue = value => ({ value, clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, dd: false, allplay: false });
+JP.newClue = value => ({ value, clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, music: null, answerMedia: null, dd: false, allplay: false });
 JP.newGameData = () => ({
   title: 'Untitled game',
   rounds: [JP.newRound('Jeopardy!', 200), JP.newRound('Double Jeopardy!', 400)],
@@ -106,8 +106,8 @@ JP.newGameData = () => ({
 JP.mediaType = mime => mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : null;
 JP.mediaRefs = data => {
   const s = new Set();
-  data.rounds.forEach(r => r.categories.forEach(c => { if (c.image) s.add(c.image.file); c.clues.forEach(q => q.media && s.add(q.media.file)); }));
-  if (data.final.media) s.add(data.final.media.file);
+  data.rounds.forEach(r => r.categories.forEach(c => { if (c.image) s.add(c.image.file); c.clues.forEach(q => ['media', 'music', 'answerMedia'].forEach(k => q[k] && s.add(q[k].file))); }));
+  ['media', 'music', 'answerMedia'].forEach(k => data.final[k] && s.add(data.final[k].file));
   return s;
 };
 // Points for a correct answer: the alternate answer scales by its multiplier.
@@ -125,7 +125,7 @@ JP.normalize = data => {
       c.clues = (c.clues || []).map(q => Object.assign(JP.newClue(+q.value || 0), q, { dd: !!q.dd, allplay: !!q.allplay && !q.dd }));
     });
   });
-  data.final = Object.assign({ category: '', clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null }, data.final || {});
+  data.final = Object.assign({ category: '', clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, music: null, answerMedia: null, responseType: 'text', scoring: 'wager', time: 0 }, data.final || {});
   return data;
 };
 
@@ -157,6 +157,7 @@ JP.guessMime = f => ({
   mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/mp4',
   mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', opus: 'audio/ogg'
 }[f.split('.').pop().toLowerCase()] || 'application/octet-stream');
+JP.deleteMediaPrefix = (gameId, prefix) => JP.tx('media', 'readwrite', s => s.delete(IDBKeyRange.bound(gameId + '/' + prefix, gameId + '/' + prefix + '\uffff')));
 JP.download = (blob, name) => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; a.click();
