@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2212%22 fill=%22%230a17c2%22/%3E%3Ctext x=%2232%22 y=%2246%22 font-size=%2240%22 text-anchor=%22middle%22 fill=%22%23e5a843%22 font-family=%22Impact,sans-serif%22%3EJ%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Host - Jeopardy</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { font-size: 15px; }
+  .hbar { display: flex; gap: .6rem; align-items: center; padding: .6rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .hbar .room { font: 800 1.5rem ui-monospace, monospace; letter-spacing: .15em; color: var(--gold); }
+  .hbar .net { font-size: .8rem; }
+  .net.ok { color: var(--good); } .net.bad { color: var(--warn); }
+  .hgrid { display: grid; grid-template-columns: minmax(380px, 1.1fr) minmax(380px, 1.2fr) 300px; gap: .8rem; padding: .8rem 1rem; align-items: start; }
+  @media (max-width: 1250px) { .hgrid { grid-template-columns: 1fr 1fr; } .hgrid > .players { grid-column: 1 / -1; } }
+  @media (max-width: 800px) { .hgrid { grid-template-columns: 1fr; } }
+  .mini { display: grid; gap: 4px; }
+  .mini .cat { font-size: .7rem; font-weight: 700; text-transform: uppercase; text-align: center; color: var(--mute); padding: .2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini .c { background: #0a14a0; border: 1px solid #2a3ad0; border-radius: 5px; color: var(--gold); font-weight: 800; padding: .55rem 0; cursor: pointer; text-align: center; position: relative; }
+  .mini .c:hover { border-color: var(--gold); }
+  .mini .c.used { background: transparent; color: #fff2; border-color: var(--line); cursor: default; }
+  .mini .c.blank { visibility: hidden; }
+  .mini .c .dd { position: absolute; top: 1px; right: 3px; font-size: .55rem; color: #fff; background: #b8860b; border-radius: 3px; padding: 0 .2em; }
+  .mini .c.cur { outline: 2px solid var(--gold); }
+  .clue { font-family: Georgia, serif; font-size: 1.25rem; line-height: 1.4; }
+  .answer { margin: .7rem 0; padding: .7rem .9rem; background: #2a210a; border: 1px solid var(--gold); border-radius: 8px; font-size: 1.3rem; font-weight: 700; color: var(--gold); }
+  .answer small { display: block; font-size: .7rem; letter-spacing: .08em; color: var(--mute); font-weight: 600; text-transform: uppercase; }
+  .bstat { padding: .7rem .9rem; border-radius: 8px; background: var(--panel2); margin: .6rem 0; font-weight: 600; }
+  .bstat.armed { background: #3a3200; color: #ffe26a; }
+  .bstat.win { background: #10442a; color: #7cf0ad; font-size: 1.2rem; }
+  .bstat.up { background: #4a1010; color: #ff9a9a; }
+  .queue { font-size: .82rem; color: var(--mute); }
+  .acts { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; }
+  .pl { display: grid; grid-template-columns: auto 1fr auto; gap: .2rem .5rem; align-items: center; padding: .55rem .6rem; border-radius: 8px; background: var(--panel2); margin-bottom: .4rem; }
+  .pl.ctl { box-shadow: inset 3px 0 0 var(--gold); }
+  .pl .nm { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .pl .sc { font-weight: 800; font-size: 1.1rem; cursor: pointer; }
+  .pl .sc.neg { color: var(--bad); }
+  .pl .meta { grid-column: 2 / 4; font-size: .72rem; color: var(--mute); display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; }
+  .pl .meta button { padding: .1em .45em; font-size: .72rem; }
+  table.t { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  table.t td, table.t th { padding: .35rem .4rem; border-bottom: 1px solid var(--line); text-align: left; }
+  table.t input { padding: .25em .4em; width: 7em; }
+  .cur-row { background: #2a210a; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; max-width: 520px; width: 92vw; }
+  dialog::backdrop { background: #0009; }
+  .setgrid { display: grid; grid-template-columns: 1fr 140px; gap: .4rem .8rem; align-items: center; }
+  .setgrid label { margin: 0; color: var(--text); }
+  .setgrid .help { grid-column: 1 / -1; margin-top: -.3rem; }
+  .help { font-size: .78rem; color: var(--mute); line-height: 1.45; }
+  .linkbox { font: .8rem ui-monospace, monospace; background: #0b0e1c; padding: .3rem .5rem; border-radius: 6px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<section id="setupView" class="wrap hidden">
+  <div class="row" style="margin-bottom:1rem">
+    <a class="btn" href="index.html">&larr; Home</a>
+    <h1 class="grow" style="margin:0">Host a game</h1>
+    <a class="btn" id="editLink" href="edit.html">Open editor</a>
+    <button id="importBtn">Import .zip</button>
+    <button id="demoBtn">Add demo game</button>
+    <input type="file" id="importFile" accept=".zip,application/zip" class="hidden">
+  </div>
+  <div id="resumeBox"></div>
+  <h2 style="margin-top:1rem">Pick a game</h2>
+  <div class="list" id="gameList"></div>
+  <p class="help" style="margin-top:1.5rem">How it works: this tab is your private control panel with the answers. Click "Open board" to get a separate window; share only that window on Discord (with audio on if you use audio or video clues). Players open the join link on their phones.</p>
+</section>
+
+<section id="gameView" class="hidden">
+  <div class="hbar">
+    <b id="gTitle"></b>
+    <span class="mute small">Room</span><span class="room" id="gRoom"></span>
+    <span class="linkbox" id="gLink"></span><button class="sm" id="copyLink">Copy join link</button>
+    <span class="net" id="gNet"></span>
+    <span class="grow"></span>
+    <button id="openBoard" class="primary">Open board</button>
+    <button id="undoBtn" title="Undo (Z)">Undo</button>
+    <button id="settingsBtn">Settings</button>
+    <button id="exitBtn">Exit</button>
+  </div>
+  <div class="hgrid">
+    <div class="panel">
+      <div class="row" style="margin-bottom:.6rem"><h2 class="grow" style="margin:0" id="roundName"></h2><span id="roundNav" class="row"></span></div>
+      <div id="mini"></div>
+    </div>
+    <div class="panel" id="action"></div>
+    <div class="panel players"><h2>Players</h2><div id="plist"></div><p class="help">Click a name to rename, a score to set it exactly. +/- uses the current clue value. Gold bar = has control of the board.</p></div>
+  </div>
+</section>
+
+<dialog id="settingsDlg">
+  <form method="dialog">
+    <h3>Settings</h3>
+    <div class="setgrid">
+      <label for="s_fair">Who wins the buzz</label>
+      <select id="s_fair"><option value="rt">Fastest reaction (latency compensated)</option><option value="arrival">First to arrive</option></select>
+      <p class="help">Reaction mode measures each player's time from their phone receiving "armed" to their tap, so a slow connection doesn't cost them. It waits the collection window below before picking.</p>
+      <label for="s_window">Collection window (ms)</label><input id="s_window" type="number" min="50" max="2000" step="50">
+      <label for="s_lockout">Early-buzz lockout (ms)</label><input id="s_lockout" type="number" min="0" max="2000" step="50">
+      <p class="help">Tapping before you arm the buzzers locks that player out for this long, like the show.</p>
+      <label for="s_buzzTimer">Time to buzz after arming (s, 0 = off)</label><input id="s_buzzTimer" type="number" min="0" max="60">
+      <label for="s_answerTimer">Time to answer after buzzing (s, 0 = off)</label><input id="s_answerTimer" type="number" min="0" max="60">
+      <label for="s_finalTimer">Final Jeopardy writing time (s)</label><input id="s_finalTimer" type="number" min="5" max="300">
+      <label for="s_autoRearm">Re-open buzzers after a wrong answer</label><input id="s_autoRearm" type="checkbox">
+      <label for="s_negative">Wrong answers lose points</label><input id="s_negative" type="checkbox">
+      <label for="s_autoplay">Autoplay video/audio when a clue opens</label><input id="s_autoplay" type="checkbox">
+    </div>
+    <div class="row" style="margin-top:1rem"><button value="new" id="newRoom" class="warn sm">New room code</button><span class="grow"></span><button value="ok" class="primary">Done</button></div>
+    <p class="help">Keys: Space arm, C correct, X incorrect, R reveal answer, B or Esc back to board, Enter next step, Z undo, P play/pause media.</p>
+  </form>
+</dialog>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="common.js"></script>
+<script src="host.js"></script>
+</body>
+</html>

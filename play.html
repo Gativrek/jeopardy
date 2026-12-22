@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2212%22 fill=%22%230a17c2%22/%3E%3Ctext x=%2232%22 y=%2246%22 font-size=%2240%22 text-anchor=%22middle%22 fill=%22%23e5a843%22 font-family=%22Impact,sans-serif%22%3EJ%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0d1020">
+<title>Buzzer - Jeopardy</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { height: 100%; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #join { margin: auto; width: min(420px, 92vw); }
+  #join h1 { color: var(--gold); text-align: center; }
+  #join input#code { text-transform: uppercase; letter-spacing: .3em; font-size: 1.4rem; text-align: center; }
+  #game { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .top { display: flex; align-items: center; gap: .6rem; padding: .7rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .top .me { font-weight: 700; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top .score { font-weight: 800; font-size: 1.3rem; color: var(--gold); }
+  .top .score.neg { color: var(--bad); }
+  #msg { text-align: center; padding: .6rem 1rem; color: var(--mute); min-height: 1.4em; }
+  #buzz { flex: 1; margin: .5rem 1rem 1rem; border-radius: 28px; border: none; font: 900 clamp(2.2rem, 11vw, 4.5rem) system-ui, sans-serif; letter-spacing: .04em; color: #fff; background: #262b4d; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; transition: background .06s, transform .06s; min-height: 200px; padding: 1rem; touch-action: none; }
+  #buzz small { display: block; font-size: 1rem; font-weight: 600; letter-spacing: 0; opacity: .85; margin-top: .4rem; }
+  #buzz.ready { background: #1b2a8f; }
+  #buzz.armed { background: #d4204a; box-shadow: 0 0 0 6px #ff7a96 inset; }
+  #buzz.armed:active { transform: scale(.98); }
+  #buzz.locked { background: #4a1a1a; }
+  #buzz.sent { background: #8a5a00; }
+  #buzz.won { background: #138a45; }
+  #buzz.lost { background: #2a2f55; }
+  #buzz.excluded { background: #1a1a22; color: #777; }
+  #req { margin: 0 1rem 1rem; }
+  #req .panel { border-color: var(--gold); }
+  #req input[type=number] { font-size: 1.6rem; text-align: center; }
+  #req textarea { font-size: 1.2rem; min-height: 6em; -webkit-user-select: text; user-select: text; }
+  #req h3 { color: var(--gold); }
+  #board { margin: 0 1rem 1rem; display: grid; gap: .3rem; font-size: .9rem; }
+  #board div { display: flex; justify-content: space-between; background: var(--panel); padding: .35rem .7rem; border-radius: 6px; }
+  #board div.meRow { outline: 1px solid var(--gold); }
+  .status { font-size: .75rem; }
+  #net { padding: .3rem 1rem; text-align: center; font-size: .8rem; background: #4a3000; color: #ffd27a; }
+</style>
+</head>
+<body>
+<form id="join" class="panel" autocomplete="off">
+  <h1>JEOPARDY</h1>
+  <label for="code">Room code</label><input id="code" maxlength="5" required>
+  <label for="name">Your name</label><input id="name" maxlength="24" required>
+  <button class="primary big" style="width:100%; margin-top:1rem; justify-content:center">Join</button>
+  <p class="mute small" style="text-align:center">Watch the host's stream. When a clue is read, wait for the buzzer to turn red before tapping. Tapping too early locks you out briefly.</p>
+</form>
+
+<div id="game" class="hidden">
+  <div class="top"><span class="dot" id="dot"></span><span class="me" id="me"></span><span class="score" id="score"></span><button class="sm" id="leave">Leave</button></div>
+  <div id="net" class="hidden"></div>
+  <div id="msg"></div>
+  <button id="buzz" type="button">WAIT</button>
+  <div id="req"></div>
+  <div id="board"></div>
+</div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script src="play.js"></script>
+</body>
+</html>

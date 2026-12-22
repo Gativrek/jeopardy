@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2212%22 fill=%22%230a17c2%22/%3E%3Ctext x=%2232%22 y=%2246%22 font-size=%2240%22 text-anchor=%22middle%22 fill=%22%23e5a843%22 font-family=%22Impact,sans-serif%22%3EJ%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jeopardy</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .hero { text-align: center; padding: 3rem 1rem 1rem; }
+  .hero h1 { font-size: 2.4rem; color: var(--gold); letter-spacing: .03em; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+  .cards a { text-decoration: none; color: var(--text); }
+  .cards .panel { height: 100%; transition: border-color .15s; }
+  .cards .panel:hover { border-color: var(--gold); }
+  .cards h3 { color: var(--gold); }
+  form.join { display: flex; gap: .5rem; margin-top: .75rem; }
+  form.join input { text-transform: uppercase; letter-spacing: .2em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1>JEOPARDY</h1>
+    <p class="mute">Host on a Discord stream. Players buzz in from their phones.</p>
+  </div>
+  <div class="cards">
+    <div class="panel">
+      <h3>Join a game</h3>
+      <p class="mute small">Type the room code shown by the host.</p>
+      <form class="join" onsubmit="event.preventDefault(); const q = JP.peerQuery(); q.set('room', this.code.value.trim().toUpperCase()); location.href = 'play.html?' + q;">
+        <input name="code" maxlength="5" placeholder="CODE" autocomplete="off" required>
+        <button class="primary">Join</button>
+      </form>
+    </div>
+    <a href="host.html" id="hostLink"><div class="panel"><h3>Host a game</h3><p class="mute small">Control panel for you, plus a board window to share on stream.</p></div></a>
+    <a href="edit.html"><div class="panel"><h3>Make a game</h3><p class="mute small">Build boards with image, video and audio clues. Export and import as .zip.</p></div></a>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+  // keep self-hosted PeerServer params when navigating
+  const q = JP.peerQuery().toString();
+  if (q) JP.$('#hostLink').href += '?' + q;
+</script>
+</body>
+</html>

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2212%22 fill=%22%230a17c2%22/%3E%3Ctext x=%2232%22 y=%2246%22 font-size=%2240%22 text-anchor=%22middle%22 fill=%22%23e5a843%22 font-family=%22Impact,sans-serif%22%3EJ%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game editor - Jeopardy</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .top { display: flex; gap: .6rem; align-items: center; padding: .8rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  .top input.title { font-size: 1.15rem; font-weight: 600; max-width: 420px; }
+  .saved { font-size: .8rem; color: var(--mute); min-width: 5em; }
+  .tabs { display: flex; gap: .3rem; padding: .8rem 1.25rem 0; flex-wrap: wrap; }
+  .tabs button.on { background: var(--blue); border-color: #4050ff; }
+  .layout { display: grid; grid-template-columns: 1fr 380px; gap: 1rem; padding: 1rem 1.25rem; align-items: start; }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+  .grid { display: grid; gap: 6px; overflow-x: auto; }
+  .grid input.cat { background: #0a14a0; border-color: #2a3ad0; font-weight: 700; text-transform: uppercase; text-align: center; font-size: .85rem; min-width: 110px; }
+  .cell { background: #0a14a0; border: 2px solid transparent; border-radius: 6px; min-height: 74px; padding: .35rem; text-align: center; cursor: pointer; color: var(--text); display: flex; flex-direction: column; justify-content: center; gap: .2rem; min-width: 110px; }
+  .cell .v { color: var(--gold); font-weight: 800; font-size: 1.2rem; }
+  .cell .s { font-size: .72rem; opacity: .8; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .cell .b { font-size: .65rem; display: flex; gap: .25rem; justify-content: center; }
+  .cell .b span { background: #0007; padding: 0 .35em; border-radius: 4px; }
+  .cell .b .dd { background: var(--gold); color: #000; font-weight: 700; }
+  .cell.sel { border-color: var(--gold); }
+  .cell.empty .v { color: var(--mute); }
+  .cell.warn { box-shadow: inset 0 0 0 2px var(--bad); }
+  .preview { margin-top: .5rem; }
+  .preview img, .preview video { max-width: 100%; max-height: 220px; border-radius: 6px; display: block; }
+  .preview audio { width: 100%; }
+  .help { font-size: .8rem; color: var(--mute); line-height: 1.45; }
+  .sticky { position: sticky; top: 70px; }
+</style>
+</head>
+<body>
+
+<section id="libView" class="wrap">
+  <div class="row" style="margin-bottom:1rem">
+    <a class="btn" href="index.html">&larr; Home</a>
+    <h1 class="grow" style="margin:0">Your games</h1>
+    <button id="importBtn">Import .zip</button>
+    <button id="demoBtn">Add demo game</button>
+    <button class="primary" id="newBtn">New game</button>
+    <input type="file" id="importFile" accept=".zip,application/zip" class="hidden">
+  </div>
+  <p class="help">Games are stored in this browser. Export a game to a .zip to back it up or move it to another computer. A .zip holds <code>game.json</code> and a <code>media/</code> folder.</p>
+  <div class="list" id="libList"></div>
+</section>
+
+<section id="edView" class="hidden">
+  <div class="top">
+    <button id="backBtn">&larr; Games</button>
+    <input class="title" id="titleIn" placeholder="Game title">
+    <span class="saved" id="savedLbl"></span>
+    <span class="grow"></span>
+    <button id="exportBtn">Export .zip</button>
+    <a class="btn primary" id="hostBtn">Host this game</a>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div class="layout">
+    <div>
+      <div id="roundTools" class="row" style="margin-bottom:.75rem"></div>
+      <div id="gridWrap"></div>
+    </div>
+    <div class="panel sticky" id="form"></div>
+  </div>
+</section>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="common.js"></script>
+<script src="edit.js"></script>
+</body>
+</html>
