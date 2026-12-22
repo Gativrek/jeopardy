@@ -20,7 +20,7 @@ Any static host works (Netlify, Cloudflare Pages). For a quick local test: `pyth
 ## Running a game
 
 1. Open **Host**, then pick a game (or "Add demo game" to try it).
-2. Click **Open board**, click the board once to enable sound, and press F11.
+2. Click **Open board**, click the board once to enable sound, and press F11. The board starts on a home screen with the room code and a QR code; press **Enter** (or Start) on the host panel to go to round 1. The **Home screen** button brings it back between rounds.
 3. In Discord, Go Live and share **the board window** (not your screen) with sound on.
 4. Send players the join link or room code. They keep their score if they reconnect with the same browser.
 5. For each clue: read it aloud, then press **Space** to arm the buzzers. Judge with **C** / **X**.
@@ -57,7 +57,7 @@ A game `.zip` holds `game.json` and `media/`:
 
 `type` is `image`, `video` or `audio`. A category's optional `image` (same shape, type `image`) replaces its name on the board. `altAnswer` is a second accepted answer worth `altMult` times the value (or the wager, for Daily Doubles and Final Jeopardy); on the host panel it gets its own button (key `V`). Wrong answers always cost the normal value.
 
-`allplay: true` makes an **Everyone plays** clue: each player secretly wagers $0 up to the clue's value (or sits out), sees the clue, types a response on their phone, and you judge each one (right adds the wager, wrong subtracts it). It uses the Final Jeopardy writing time from Settings. `loop` makes a video or audio clue repeat.
+`allplay: true` makes an **Everyone plays** clue: each player secretly wagers $0 up to the clue's value (or sits out), sees the clue, types a response on their phone, and you judge each one (right adds the wager, wrong subtracts it). It uses the Final Jeopardy writing time from Settings. With `apForceMax: true` there is no wager step: everyone plays for the full value. `loop` makes a video or audio clue repeat.
 
 - `music`: an audio track that plays together with the clue's media (a song over a silent video). Play/Pause/Restart on the host panel control both.
 - `answerMedia`: an image, video or audio shown when you reveal the correct response.

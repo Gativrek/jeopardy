@@ -7,7 +7,7 @@ const H = {
   chan: new BroadcastChannel('jp-board'), boardWin: null,
   resolveTimer: null, armAt: 0
 };
-const DEFAULTS = { fair: 'rt', window: 300, lockout: 250, buzzTimer: 0, answerTimer: 0, finalTimer: 30, autoRearm: true, negative: true, autoplay: true };
+const DEFAULTS = { fair: 'rt', window: 300, lockout: 250, buzzTimer: 0, answerTimer: 0, finalTimer: 30, autoRearm: true, negative: true, autoplay: true, lobbyQR: true };
 const SAVE_KEY = 'jp-host-state', ROOM_KEY = 'jp-room', SET_KEY = 'jp-settings';
 
 const toast = msg => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2200); };
@@ -24,7 +24,7 @@ const loadSettings = () => { try { return Object.assign({}, DEFAULTS, JSON.parse
 function newState(gameId) {
   return {
     v: 1, gameId, room: localStorage.getItem(ROOM_KEY) || JP.roomCode(), settings: loadSettings(),
-    players: [], round: 0, used: {}, controlId: null, phase: 'board', cur: null,
+    players: [], round: 0, used: {}, controlId: null, phase: 'lobby', cur: null,
     buzz: { armed: false, armId: 0, excluded: [], winner: null, queue: [], timeUp: false },
     showAnswer: false, timer: null, lastResult: null,
     dd: { playerId: null, wager: null },
@@ -64,7 +64,8 @@ function openClue(c, i) {
     s.dd = { playerId: P(s.controlId) ? s.controlId : lowestId(), wager: null };
   } else if (q.allplay) {
     s.phase = 'ap_wager';
-    s.ap = { wagers: {}, answers: {}, judged: {}, mults: {}, deltas: {}, open: 'wager', showResults: false };
+    s.ap = { wagers: {}, answers: {}, judged: {}, mults: {}, deltas: {}, open: 'wager', showResults: false, forced: !!q.apForceMax };
+    if (q.apForceMax) s.players.forEach(p => s.ap.wagers[p.id] = s.cur.value);   // everyone plays for the full value
   } else s.phase = 'clue';
   commit();
 }
@@ -172,7 +173,7 @@ const apMax = () => S().cur?.value || 0;
 const apIn = () => S().players.filter(p => (S().ap.wagers[p.id] || 0) > 0).map(p => p.id);
 const apNext = () => apIn().find(id => !(id in S().ap.judged));
 function setAPWager(pid, amt) {
-  const s = S(); if (s.phase !== 'ap_wager' || !P(pid)) return;
+  const s = S(); if (s.phase !== 'ap_wager' || !P(pid) || s.ap.forced) return;
   amt = Math.round(+amt); if (!Number.isFinite(amt)) return;
   s.ap.wagers[pid] = Math.max(0, Math.min(apMax(), amt)); commit();
 }
@@ -180,6 +181,7 @@ function apShowClue() {
   const s = S(); if (s.phase !== 'ap_wager') return;
   if (!apIn().length && !confirm('Nobody has wagered yet. Show the clue anyway?')) return;
   snap('show everyone-plays clue');
+  if (s.ap.forced) s.players.forEach(p => s.ap.wagers[p.id] = apMax());   // includes anyone who joined meanwhile
   s.phase = 'ap_clue'; s.ap.open = 'answer';
   const t = s.settings.finalTimer; s.timer = t ? { end: Date.now() + t * 1000, dur: t * 1000, kind: 'ap' } : null;
   commit();
@@ -378,6 +380,7 @@ function viewFor(pid) {
     },
     req: null, msg: ''
   };
+  if (s.phase === 'lobby') v.msg = "You're in! Waiting for the host to start.";
   if (s.phase === 'board') v.msg = s.controlId === pid ? 'You have control. Pick the next clue.' : (P(s.controlId) ? P(s.controlId).name + ' is picking.' : 'Waiting for the host.');
   if (s.phase === 'clue' && s.cur?.done) v.msg = 'Clue over.';
   if (s.phase === 'dd_wager' || s.phase === 'dd_clue') {
@@ -401,7 +404,8 @@ function viewFor(pid) {
   }
   if (s.phase.startsWith('ap_') && s.ap) {
     const a = s.ap, w = a.wagers[pid], cat = R().categories[s.cur.c].name;
-    if (s.phase === 'ap_wager') {
+    if (s.phase === 'ap_wager' && a.forced) v.msg = `Everyone plays for ${fmt(apMax())}. No wager needed: get ready!`;
+    else if (s.phase === 'ap_wager') {
       v.req = { kind: 'wager', ctx: 'ap', min: 0, max: apMax(), value: w ?? null, title: 'Everyone plays', category: cat, allowSkip: true };
       v.msg = `Everyone plays! Wager up to ${fmt(apMax())}, or sit this one out.`;
     }
@@ -457,9 +461,13 @@ function boardState() {
   if (s.phase.startsWith('ap_') && s.ap) {
     const a = s.ap, ins = apIn();
     bs.ap = {
-      max: apMax(), wagersIn: Object.keys(a.wagers).length, playing: ins.length, total: s.players.length, showResults: a.showResults,
+      max: apMax(), forced: !!a.forced, wagersIn: Object.keys(a.wagers).length, playing: ins.length, total: s.players.length, showResults: a.showResults,
       results: a.showResults ? ins.map(id => ({ name: P(id)?.name || '', answer: a.answers[id] || '', delta: id in a.deltas ? a.deltas[id] : null })) : null
     };
+  }
+  if (s.phase === 'lobby') {
+    const q = JP.peerQuery(); q.set('room', s.room);
+    bs.lobby = { room: s.room, site: new URL('play.html', location.href).href.replace(/^https?:\/\//, ''), link: s.settings.lobbyQR ? joinLink() : null };
   }
   if (s.phase === 'end') bs.standings = [...s.players].sort((a, b) => b.score - a.score).map(({ name, score }) => ({ name, score }));
   return bs;
@@ -491,6 +499,7 @@ function renderHost() {
   $('#gTitle').textContent = H.game.data.title;
   $('#gRoom').textContent = s.room;
   $('#gLink').textContent = joinLink();
+  $('#homeBtn').textContent = s.phase === 'lobby' ? 'Show board' : 'Home screen';
   $('#undoBtn').disabled = !H.hist.length;
   $('#undoBtn').title = H.hist.length ? 'Undo: ' + H.hist[H.hist.length - 1].label + ' (Z)' : 'Nothing to undo';
   renderNet(); renderMini(); renderAction(); renderPlayers();
@@ -533,7 +542,12 @@ const correctBtns = (q, on) => `<button class="big good" data-act="correct" ${on
 function renderAction() {
   const s = S(), A = $('#action'), b = s.buzz;
   let h = '';
-  if (s.phase === 'board') {
+  if (s.phase === 'lobby') {
+    h = `<h2>Home screen</h2><p>The board is showing the home screen with the room code${s.settings.lobbyQR ? ' and a QR code to join' : ''}.</p>
+      <p>${s.players.length} player${s.players.length === 1 ? '' : 's'} joined${s.players.length ? ': ' + s.players.map(p => esc(p.name)).join(', ') : ''}.</p>
+      <div class="acts"><button class="big primary" data-act="start">Start ${esc(R().name)} (Enter)</button></div>
+      <p class="help">You can come back here between rounds with the Home button.</p>`;
+  } else if (s.phase === 'board') {
     const done = roundDone(), last = s.round >= H.game.data.rounds.length - 1;
     h = `<h2>Board</h2><p>${P(s.controlId) ? `<b>${esc(P(s.controlId).name)}</b> has control.` : 'Nobody has control yet.'} Pick a clue on the left.</p>`;
     if (!s.players.length) h += `<p class="mute">No players yet. Share the join link: <b>${esc(s.room)}</b></p>`;
@@ -604,7 +618,9 @@ function renderAction() {
     h += `<div class="acts"><button data-act="reveal">${s.showAnswer ? 'Hide' : 'Show'} correct response on board <kbd>R</kbd></button><button class="primary" data-act="end">Final standings</button></div>`;
   } else if (s.phase === 'ap_wager') {
     const a = s.ap;
-    h = `<h2>Everyone plays: ${esc(R().categories[s.cur.c].name)}</h2><p>Each player wagers $0 to ${fmt(apMax())} on their phone. The board only shows how many are in.</p>
+    if (a.forced) h = `<h2>Everyone plays: ${esc(R().categories[s.cur.c].name)}</h2><p>Every player plays for the full <b>${fmt(apMax())}</b>: right adds it, wrong subtracts it.</p>
+      <div class="acts"><button class="big primary" data-act="apclue">Show clue (Enter)</button><button data-act="board">Back to board</button></div>`;
+    else h = `<h2>Everyone plays: ${esc(R().categories[s.cur.c].name)}</h2><p>Each player wagers $0 to ${fmt(apMax())} on their phone. The board only shows how many are in.</p>
       <table class="t"><tr><th>Player</th><th>Score</th><th>Wager</th></tr>${s.players.map(p => `<tr><td>${esc(p.name)}</td><td>${fmt(p.score)}</td>
         <td>${a.wagers[p.id] == null ? '<span class="mute">waiting</span>' : a.wagers[p.id] > 0 ? '<b>' + fmt(a.wagers[p.id]) + '</b>' : 'sitting out'} <button class="sm" data-apset="${p.id}">set</button></td></tr>`).join('')}</table>
       <div class="acts"><button class="big primary" data-act="apclue">Show clue (Enter)</button><button data-act="board">Back to board</button></div>
@@ -682,6 +698,8 @@ document.addEventListener('click', e => {
     case 'fstep': return finalStep();
     case 'end': return endGame();
     case 'apclue': return apShowClue();
+    case 'start': if (s.phase === 'lobby') { s.phase = 'board'; commit(); } return;
+    case 'lobby': if (s.phase === 'board') { s.phase = 'lobby'; commit(); } else toast('Go back to the board first'); return;
     case 'fpts': return finalPoints($('#fpts').value);
     case 'aplock': return apLock();
     case 'apres': return apResults();
@@ -698,18 +716,20 @@ document.addEventListener('keydown', e => {
     p: () => media('toggle'),
     enter: () => ({
       board: () => roundDone() && (s.round >= H.game.data.rounds.length - 1 ? goFinal() : setRound(s.round + 1)),
+      lobby: () => { s.phase = 'board'; commit(); },
       dd_wager: revealDD, ap_wager: apShowClue, ap_clue: apLock, ap_judge: apResults, final_cat: showFinalClue, final_clue: lockFinal, final_judge: finalStep
     }[s.phase] || (() => {}))()
   }[k];
   if (act) { e.preventDefault(); act(); }
 });
 $('#openBoard').onclick = openBoard;
+$('#homeBtn').onclick = () => { const s = S(); if (!s) return; if (s.phase === 'lobby') { s.phase = 'board'; commit(); } else if (s.phase === 'board') { s.phase = 'lobby'; commit(); } else toast('Finish this clue first'); };
 $('#undoBtn').onclick = undo;
 $('#copyLink').onclick = async () => { try { await navigator.clipboard.writeText(joinLink()); toast('Join link copied'); } catch { prompt('Copy this link', joinLink()); } };
 $('#exitBtn').onclick = () => { if (confirm('Exit this game? Progress is kept so you can resume it from the game list.')) exitGame(); };
 
 /* settings */
-const SET_FIELDS = ['fair', 'window', 'lockout', 'buzzTimer', 'answerTimer', 'finalTimer', 'autoRearm', 'negative', 'autoplay'];
+const SET_FIELDS = ['fair', 'window', 'lockout', 'buzzTimer', 'answerTimer', 'finalTimer', 'autoRearm', 'negative', 'autoplay', 'lobbyQR'];
 $('#settingsBtn').onclick = () => {
   const st = S().settings;
   SET_FIELDS.forEach(f => { const el = $('#s_' + f); if (el.type === 'checkbox') el.checked = !!st[f]; else el.value = st[f]; });

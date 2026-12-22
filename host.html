@@ -77,6 +77,7 @@
     <span class="net" id="gNet"></span>
     <span class="grow"></span>
     <button id="openBoard" class="primary">Open board</button>
+    <button id="homeBtn" title="Show the home screen with the room code, e.g. before a round">Home screen</button>
     <button id="undoBtn" title="Undo (Z)">Undo</button>
     <button id="settingsBtn">Settings</button>
     <button id="exitBtn">Exit</button>
@@ -107,6 +108,8 @@
       <label for="s_autoRearm">Re-open buzzers after a wrong answer</label><input id="s_autoRearm" type="checkbox">
       <label for="s_negative">Wrong answers lose points</label><input id="s_negative" type="checkbox">
       <label for="s_autoplay">Autoplay video/audio when a clue opens</label><input id="s_autoplay" type="checkbox">
+      <label for="s_lobbyQR">Show a join QR code on the home screen</label><input id="s_lobbyQR" type="checkbox">
+      <p class="help">The QR link includes your relay (TURN) login if you set one. Fine for friends; turn it off if the stream is public.</p>
     </div>
     <h3 style="margin-top:1.2rem">Relay server (TURN)</h3>
     <p class="help">Needed when a player stays stuck on "Connecting" (strict networks, mobile data, other countries). Free option: make a free account at dashboard.metered.ca, create a TURN credential, and paste its username and password here. The relay is only used when a direct connection fails. Players who were stuck must reopen the new join link.</p>

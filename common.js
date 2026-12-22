@@ -97,7 +97,7 @@ JP.newRound = (name, base, cats = 6, rows = 5) => ({
     clues: Array.from({ length: rows }, (_, i) => JP.newClue(base * (i + 1)))
   }))
 });
-JP.newClue = value => ({ value, clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, music: null, answerMedia: null, dd: false, allplay: false });
+JP.newClue = value => ({ value, clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, music: null, answerMedia: null, dd: false, allplay: false, apForceMax: false });
 JP.newGameData = () => ({
   title: 'Untitled game',
   rounds: [JP.newRound('Jeopardy!', 200), JP.newRound('Double Jeopardy!', 400)],

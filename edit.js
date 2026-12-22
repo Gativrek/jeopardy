@@ -187,7 +187,8 @@ async function renderForm() {
           : `<div class="row"><div class="grow"><label>Value</label><input id="f_value" type="number" step="100" value="${+q.value || 0}"></div>
              <div style="margin-top:1.4em"><label class="inline"><input type="checkbox" id="f_dd" ${q.dd ? 'checked' : ''}> Daily Double</label><br>
              <label class="inline" title="Every player may wager from $0 up to this clue's value and types a response"><input type="checkbox" id="f_ap" ${q.allplay ? 'checked' : ''}> Everyone plays</label></div></div>
-             ${q.allplay ? '<p class="help">Everyone plays: each player secretly wagers $0 up to this value (or sits out), then types a response on their phone. Right adds the wager, wrong subtracts it.</p>' : ''}`}
+             ${q.allplay ? `<label class="inline" style="margin-top:.4rem"><input type="checkbox" id="f_apmax" ${q.apForceMax ? 'checked' : ''}> Everyone plays for the full value (no wager step)</label>
+               <p class="help">${q.apForceMax ? 'Every player plays for the full value: right adds it, wrong subtracts it.' : 'Each player secretly wagers $0 up to this value (or sits out), then types a response on their phone. Right adds the wager, wrong subtracts it.'}</p>` : ''}`}
     <label>Clue (shown on the board)</label><textarea id="f_clue" rows="4">${esc(q.clue)}</textarea>
     <label>Correct response (host only)</label><input id="f_answer" value="${esc(q.answer)}">
     <div class="row"><div class="grow"><label>Alternate response (optional)</label><input id="f_alt" value="${esc(q.altAnswer || '')}" placeholder="Also accepted, worth a different amount"></div>
@@ -208,6 +209,7 @@ async function renderForm() {
   bind('f_alt', el => q.altAnswer = el.value);
   bind('f_mult', el => q.altMult = +el.value > 0 ? +el.value : 1.5);
   const dd = $('#f_dd'); if (dd) dd.onchange = () => { q.dd = dd.checked; if (q.dd) q.allplay = false; changed(); renderRound(); renderForm(); };
+  const apm = $('#f_apmax'); if (apm) apm.onchange = () => { q.apForceMax = apm.checked; changed(); renderForm(); };
   const ap = $('#f_ap'); if (ap) ap.onchange = () => { q.allplay = ap.checked; if (q.allplay) q.dd = false; changed(); renderRound(); renderForm(); };
   bindMedia(q, 'media'); bindMedia(q, 'music'); bindMedia(q, 'answerMedia');
   const rt = $('#f_rtype'); if (rt) rt.onchange = () => { q.responseType = rt.value; changed(); };

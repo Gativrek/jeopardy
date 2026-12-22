@@ -80,6 +80,7 @@ function viewId(s) {
   if (!s) return 'idle';
   switch (s.phase) {
     case 'board': return 'board';
+    case 'lobby': return 'lobby-' + (s.lobby?.link || '') + s.lobby?.room;
     case 'clue': case 'dd_clue': return 'clue-' + s.clue.key + (s.clue.answerMedia ? '-ans' : '');
     case 'dd_wager': return 'dd-' + s.clue.key;
     case 'ap_wager': return 'apw-' + s.clue.key;
@@ -95,11 +96,13 @@ function build(s) {
   const M = $('#main');
   stopMedia();
   if (!s) { M.innerHTML = `<div class="idle"><div class="big">JEOPARDY</div><div class="sub">Waiting for the host...</div></div>`; return; }
+  if (s.phase !== 'board') $('#splash').innerHTML = '';   // never leave a round title over a clue
   if (s.phase === 'board') return buildBoard(s);
+  if (s.phase === 'lobby') return buildLobby(s);
   if (s.phase === 'dd_wager') { M.innerHTML = `<div class="card"><div class="dd">DAILY<br>DOUBLE</div><div class="sub" id="ddsub"></div></div>`; return; }
   if (s.phase === 'clue' || s.phase === 'dd_clue') return buildClue(s, s.clue, `${s.clue.catImage ? `<img class="hcat" data-file="${esc(s.clue.catImage)}" alt="">` : `<span>${esc(s.clue.cat)}</span>`}<span class="val">${s.clue.dd ? 'DAILY DOUBLE' : fmt(s.clue.value)}</span>`);
   if (s.phase === 'ap_wager') {
-    M.innerHTML = `<div class="card"><div class="big">EVERYONE PLAYS</div><div class="fcat" id="apcat"></div><div class="apbadge">Wager up to ${fmt(s.ap.max)}</div><div class="sub" id="apsub"></div></div>`;
+    M.innerHTML = `<div class="card"><div class="big">EVERYONE PLAYS</div><div class="fcat" id="apcat"></div><div class="apbadge">${s.ap.forced ? 'Everyone plays for ' + fmt(s.ap.max) : 'Wager up to ' + fmt(s.ap.max)}</div><div class="sub" id="apsub"></div></div>`;
     if (s.clue.catImage) { $('#apcat').innerHTML = `<img class="hcat" data-file="${esc(s.clue.catImage)}" alt="" style="height:160px">`; loadImgs(M, s.gameId); } else $('#apcat').textContent = s.clue.cat;
     return;
   }
@@ -176,6 +179,17 @@ function runFx() {
     requestAnimationFrame(frame);
   })(t0);
 }
+/* home screen: game title, room code and a QR code to join */
+function buildLobby(s) {
+  const L = s.lobby || {};
+  let qr = '';
+  if (L.link && window.qrcode) { try { const q = qrcode(0, 'M'); q.addData(L.link); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { console.warn(e); } }
+  $('#main').innerHTML = `<div class="lobby"><div class="ltitle" id="ltitle"></div>
+    <div class="ljoin">${qr ? `<div class="qr">${qr}</div>` : ''}<div class="lcode"><small>Join on your phone</small><b>${esc(L.room || '')}</b><span>${esc(L.site || '')}</span></div></div>
+    <div class="lcount" id="lcount"></div></div>`;
+  $('#ltitle').textContent = s.title || 'Jeopardy';
+  fitText($('#ltitle'), 150, 60);
+}
 function buildBoard(s) {
   const n = s.cats.length, rows = Math.max(0, ...s.grid.map(c => c.length));
   const g = document.createElement('div'); g.className = 'grid';
@@ -245,7 +259,8 @@ function update(s) {
     const who = $('#who'), name = s.phase === 'clue' ? s.buzz.winnerName : s.phase === 'dd_clue' ? s.dd?.name : null;
     if (who) { who.classList.toggle('hidden', !name || !!ans); who.textContent = name || ''; }
   }
-  if (s.phase === 'ap_wager') $('#apsub').textContent = `${s.ap.playing} of ${s.ap.total} in`;
+  if (s.phase === 'ap_wager') $('#apsub').textContent = s.ap.forced ? '' : `${s.ap.playing} of ${s.ap.total} in`;
+  if (s.phase === 'lobby') { const n = s.players.length; $('#lcount').textContent = n ? `${n} player${n === 1 ? '' : 's'} in` : 'Waiting for players...'; }
   const ar = $('#apres');
   if (ar) {
     const res = s.ap && s.ap.showResults ? s.ap.results : null;
@@ -275,7 +290,7 @@ function sounds(p, s) {
   if (s.buzz?.timeUp && !p?.buzz?.timeUp) play('timeup');
   if (s.result && JSON.stringify(s.result) !== JSON.stringify(p?.result) && s.result.delta) play(s.result.delta > 0 ? 'good' : 'bad');
   if (s.phase === 'end' && p?.phase !== 'end') play('fanfare');
-  if (s.phase === 'board' && B.lastRound !== null && B.lastRound !== s.roundIdx) {
+  if (s.phase === 'board' && ((B.lastRound !== null && B.lastRound !== s.roundIdx) || p?.phase === 'lobby')) {
     $('#splash').innerHTML = `<div class="rs">${esc(s.roundName)}</div>`; play('round');
   }
   if (s.phase === 'board' || s.phase === 'clue') B.lastRound = s.roundIdx;
