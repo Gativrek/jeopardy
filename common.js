@@ -97,7 +97,7 @@ JP.newRound = (name, base, cats = 6, rows = 5) => ({
     clues: Array.from({ length: rows }, (_, i) => JP.newClue(base * (i + 1)))
   }))
 });
-JP.newClue = value => ({ value, clue: '', answer: '', media: null, dd: false });
+JP.newClue = value => ({ value, clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, dd: false });
 JP.newGameData = () => ({
   title: 'Untitled game',
   rounds: [JP.newRound('Jeopardy!', 200), JP.newRound('Double Jeopardy!', 400)],
@@ -106,10 +106,13 @@ JP.newGameData = () => ({
 JP.mediaType = mime => mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : null;
 JP.mediaRefs = data => {
   const s = new Set();
-  data.rounds.forEach(r => r.categories.forEach(c => c.clues.forEach(q => q.media && s.add(q.media.file))));
+  data.rounds.forEach(r => r.categories.forEach(c => { if (c.image) s.add(c.image.file); c.clues.forEach(q => q.media && s.add(q.media.file)); }));
   if (data.final.media) s.add(data.final.media.file);
   return s;
 };
+// Points for a correct answer: the alternate answer scales by its multiplier.
+JP.hasAlt = q => !!(q && q.altAnswer && String(q.altAnswer).trim());
+JP.altMult = q => (+q.altMult > 0 ? +q.altMult : 1.5);
 JP.roundMax = round => Math.max(0, ...round.categories.flatMap(c => c.clues.map(q => +q.value || 0)));
 JP.normalize = data => {
   if (!data || !Array.isArray(data.rounds)) throw new Error('Not a game file (missing "rounds")');
@@ -118,11 +121,11 @@ JP.normalize = data => {
     r.name = r.name || 'Round';
     r.categories = r.categories || [];
     r.categories.forEach(c => {
-      c.name = c.name || '';
+      c.name = c.name || ''; c.image = c.image || null;
       c.clues = (c.clues || []).map(q => Object.assign(JP.newClue(+q.value || 0), q, { dd: !!q.dd }));
     });
   });
-  data.final = Object.assign({ category: '', clue: '', answer: '', media: null }, data.final || {});
+  data.final = Object.assign({ category: '', clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null }, data.final || {});
   return data;
 };
 

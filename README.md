@@ -25,7 +25,7 @@ Any static host works (Netlify, Cloudflare Pages). For a quick local test: `pyth
 4. Send players the join link or room code. They keep their score if they reconnect with the same browser.
 5. For each clue: read it aloud, then press **Space** to arm the buzzers. Judge with **C** / **X**.
 
-Keys: `Space` arm, `C` correct, `X` incorrect, `R` reveal answer, `B`/`Esc` back to board, `Enter` next step, `Z` undo, `P` play/pause media.
+Keys: `Space` arm, `C` correct, `V` correct with the alternate answer, `X` incorrect, `R` reveal answer, `B`/`Esc` back to board, `Enter` next step, `Z` undo, `P` play/pause media.
 
 ### Fairness
 
@@ -42,8 +42,9 @@ A game `.zip` holds `game.json` and `media/`:
   "title": "My game",
   "rounds": [
     { "name": "Jeopardy!", "categories": [
-      { "name": "Science", "clues": [
-        { "value": 200, "clue": "This planet...", "answer": "Mars", "dd": false,
+      { "name": "Science", "image": null, "clues": [
+        { "value": 200, "clue": "This planet...", "answer": "Mars",
+          "altAnswer": "", "altMult": 1.5, "dd": false,
           "media": { "file": "pic.png", "type": "image" } }
       ]}
     ]}
@@ -52,7 +53,7 @@ A game `.zip` holds `game.json` and `media/`:
 }
 ```
 
-`type` is `image`, `video` or `audio`. You can have any number of rounds, categories and rows. Games are stored in the browser (IndexedDB), so export a `.zip` to back one up or move it to another PC.
+`type` is `image`, `video` or `audio`. A category's optional `image` (same shape, type `image`) replaces its name on the board. `altAnswer` is a second accepted answer worth `altMult` times the value (or the wager, for Daily Doubles and Final Jeopardy); on the host panel it gets its own button (key `V`). Wrong answers always cost the normal value. You can have any number of rounds, categories and rows. Games are stored in the browser (IndexedDB), so export a `.zip` to back one up or move it to another PC.
 
 ## Networking notes
 

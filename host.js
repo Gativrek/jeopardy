@@ -94,15 +94,26 @@ function setWinner(pid) {
   s.timer = t ? { end: Date.now() + t * 1000, dur: t * 1000, kind: 'answer' } : null;
   commit();
 }
-function judge(ok) {
+// The clue being judged right now (a board clue, or Final Jeopardy).
+function judgedClue() {
   const s = S();
+  if ((s.phase === 'clue' || s.phase === 'dd_clue') && s.cur) return clueAt(s.cur.r, s.cur.c, s.cur.i);
+  if (s.phase.startsWith('final')) return H.game.data.final;
+  return null;
+}
+// alt = true awards the alternate answer, scaled by its multiplier
+function judge(ok, alt = false) {
+  const s = S(), q = judgedClue();
+  if (alt && !JP.hasAlt(q)) return;
+  const mult = alt ? JP.altMult(q) : 1, tag = alt ? ` alt x${mult}` : '';
   if (s.phase === 'clue' && s.buzz.winner && !s.cur.done) {
     const p = P(s.buzz.winner), v = s.cur.value;
-    snap(`${ok ? 'correct' : 'incorrect'} (${p.name})`);
+    snap(`${ok ? 'correct' + tag : 'incorrect'} (${p.name})`);
     s.timer = null;
     if (ok) {
-      p.score += v; s.controlId = p.id; s.cur.done = true; s.showAnswer = true;
-      s.lastResult = { id: p.id, delta: v };
+      const g = Math.round(v * mult);
+      p.score += g; s.controlId = p.id; s.cur.done = true; s.showAnswer = true; s.cur.mult = mult;
+      s.lastResult = { id: p.id, delta: g };
     } else {
       const d = s.settings.negative ? -v : 0; p.score += d;
       s.lastResult = { id: p.id, delta: d };
@@ -113,12 +124,12 @@ function judge(ok) {
     commit();
   } else if (s.phase === 'dd_clue' && !s.cur.done) {
     const p = P(s.dd.playerId); if (!p) return;
-    const w = s.dd.wager || 0;
-    snap(`daily double ${ok ? 'correct' : 'incorrect'} (${p.name})`);
-    p.score += ok ? w : -w; s.cur.done = true; s.showAnswer = true; s.timer = null;
-    s.lastResult = { id: p.id, delta: ok ? w : -w };
+    const w = s.dd.wager || 0, d = ok ? Math.round(w * mult) : -w;
+    snap(`daily double ${ok ? 'correct' + tag : 'incorrect'} (${p.name})`);
+    p.score += d; s.cur.done = true; s.showAnswer = true; s.timer = null; if (ok) s.cur.mult = mult;
+    s.lastResult = { id: p.id, delta: d };
     commit();
-  } else if (s.phase === 'final_judge') judgeFinal(ok);
+  } else if (s.phase === 'final_judge') judgeFinal(ok, mult);
 }
 function reveal() {
   const s = S();
@@ -193,12 +204,12 @@ function finalStep() {
   if (f.stage === 0) { f.stage = 1; commit(); }
   else if (f.stage === 2) { f.idx++; f.stage = 0; commit(); }
 }
-function judgeFinal(ok) {
-  const s = S(), f = s.fin, pid = f.order[f.idx]; if (!pid || f.stage === 2) return;
+function judgeFinal(ok, mult = 1) {
+  const s = S(), f = s.fin, pid = f.order[f.idx]; if (!pid || f.stage !== 1) return;
   const p = P(pid), w = f.wagers[pid] || 0;
-  snap(`final ${ok ? 'correct' : 'incorrect'} (${p?.name})`);
-  if (p) p.score += ok ? w : -w;
-  f.judged[pid] = ok; f.stage = 2; commit();
+  snap(`final ${ok ? 'correct' + (mult !== 1 ? ' x' + mult : '') : 'incorrect'} (${p?.name})`);
+  if (p) p.score += ok ? Math.round(w * mult) : -w;
+  f.judged[pid] = ok; f.mults = f.mults || {}; f.mults[pid] = ok ? mult : 1; f.stage = 2; commit();
 }
 function endGame() { const s = S(); snap('finish game'); s.phase = 'end'; s.timer = null; commit(); }
 
@@ -329,6 +340,7 @@ function boardState() {
     t: 'state', gameId: H.game.id, title: g.title, phase: s.phase, roundIdx: s.round, roundName: r?.name || '',
     autoplay: s.settings.autoplay,
     cats: r ? r.categories.map(c => c.name) : [],
+    catImages: r ? r.categories.map(c => c.image ? c.image.file : null) : [],
     grid: r ? r.categories.map((c, ci) => c.clues.map((q, i) => ({ v: +q.value || 0, used: !!s.used[key(s.round, ci, i)] || !playable(q) }))) : [],
     players: s.players.map(({ id, name, score, connected }) => ({ id, name, score, connected })), controlId: s.controlId,
     buzz: { armed: s.buzz.armed, winner: s.buzz.winner, winnerName: P(s.buzz.winner)?.name || null, timeUp: s.buzz.timeUp },
@@ -336,19 +348,21 @@ function boardState() {
   };
   if (s.cur) {
     const q = clueAt(s.cur.r, s.cur.c, s.cur.i);
-    bs.clue = { key: key(s.cur.r, s.cur.c, s.cur.i), cat: g.rounds[s.cur.r].categories[s.cur.c].name, value: s.cur.value, dd: s.cur.dd, text: q.clue, media: q.media, answer: s.showAnswer ? q.answer : null };
+    const cat = g.rounds[s.cur.r].categories[s.cur.c];
+    bs.clue = { key: key(s.cur.r, s.cur.c, s.cur.i), cat: cat.name, catImage: cat.image ? cat.image.file : null, value: s.cur.value, dd: s.cur.dd, text: q.clue, media: q.media,
+      answer: s.showAnswer ? q.answer : null, alt: s.showAnswer && JP.hasAlt(q) ? { text: q.altAnswer, mult: JP.altMult(q) } : null };
   }
   if (s.phase.startsWith('dd')) bs.dd = { name: P(s.dd.playerId)?.name || '', wager: s.dd.wager };
   if (s.fin && s.phase.startsWith('final')) {
     const f = s.fin, F = g.final;
     bs.final = {
       category: F.category, clue: s.phase === 'final_cat' ? null : { key: 'final', text: F.clue, media: F.media },
-      answer: s.showAnswer ? F.answer : null,
+      answer: s.showAnswer ? F.answer : null, alt: s.showAnswer && JP.hasAlt(F) ? { text: F.altAnswer, mult: JP.altMult(F) } : null,
       wagersIn: f.eligible.filter(id => f.wagers[id] != null).length, eligible: f.eligible.length, open: f.open
     };
     if (s.phase === 'final_judge') {
       const pid = f.order[f.idx];
-      bs.final.reveal = pid ? { name: P(pid)?.name, stage: f.stage, answer: f.stage >= 1 ? (f.answers[pid] || '') : null, wager: f.stage >= 2 ? f.wagers[pid] || 0 : null, correct: f.stage >= 2 ? f.judged[pid] : null, n: f.idx + 1, of: f.order.length } : { done: true };
+      bs.final.reveal = pid ? { name: P(pid)?.name, stage: f.stage, answer: f.stage >= 1 ? (f.answers[pid] || '') : null, wager: f.stage >= 2 ? f.wagers[pid] || 0 : null, correct: f.stage >= 2 ? f.judged[pid] : null, mult: f.stage >= 2 ? (f.mults || {})[pid] || 1 : null, n: f.idx + 1, of: f.order.length } : { done: true };
     }
   }
   if (s.phase === 'end') bs.standings = [...s.players].sort((a, b) => b.score - a.score).map(({ name, score }) => ({ name, score }));
@@ -404,8 +418,12 @@ function clueBlock(q, value, cat, extra = '') {
   return `<div class="mute small">${esc(cat)}${value != null ? ' &middot; ' + fmt(value) : ''}</div>
     <div class="clue">${esc(q.clue) || '<span class="mute">(media only)</span>'}</div>
     ${m ? `<div class="row small" style="margin-top:.5rem"><span class="mute">${m.type}: ${esc(m.name || m.file)}</span><button class="sm" data-media="play">Play</button><button class="sm" data-media="pause">Pause</button><button class="sm" data-media="restart">Restart</button><button class="sm" data-media="toggle-hide">Hide/show</button></div>` : ''}
-    <div class="answer"><small>Correct response${S().showAnswer ? ' (shown on board)' : ''}</small>${esc(q.answer) || '<span class="mute">(none written)</span>'}</div>${extra}`;
+    <div class="answer"><small>Correct response${S().showAnswer ? ' (shown on board)' : ''}</small>${esc(q.answer) || '<span class="mute">(none written)</span>'}${altLine(q)}</div>${extra}`;
 }
+const altLine = q => JP.hasAlt(q) ? `<div style="font-size:1rem;margin-top:.35rem">Also accepted: ${esc(q.altAnswer)} <span class="mute">(x${JP.altMult(q)})</span></div>` : '';
+// Correct button(s): a second one appears when the clue has an alternate answer
+const correctBtns = (q, on) => `<button class="big good" data-act="correct" ${on ? '' : 'disabled'}>Correct${JP.hasAlt(q) ? ' (x1)' : ''} <kbd>C</kbd></button>`
+  + (JP.hasAlt(q) ? `<button class="big good" data-act="correctAlt" ${on ? '' : 'disabled'} title="${esc(q.altAnswer)}">Alt answer (x${JP.altMult(q)}) <kbd>V</kbd></button>` : '');
 function renderAction() {
   const s = S(), A = $('#action'), b = s.buzz;
   let h = '';
@@ -430,7 +448,7 @@ function renderAction() {
       ${s.timer ? `<div class="small mute">Timer: <span id="timerLeft"></span></div>` : ''}
       <div class="acts">
         <button class="big warn" data-act="arm" ${s.cur.done || winner || b.armed ? 'disabled' : ''}>Arm buzzers <kbd>Space</kbd></button>
-        <button class="big good" data-act="correct" ${winner && !s.cur.done ? '' : 'disabled'}>Correct <kbd>C</kbd></button>
+        ${correctBtns(q, winner && !s.cur.done)}
         <button class="big bad" data-act="wrong" ${winner && !s.cur.done ? '' : 'disabled'}>Incorrect <kbd>X</kbd></button>
       </div>
       <div class="acts"><button data-act="reveal" ${s.showAnswer ? 'disabled' : ''}>Reveal answer <kbd>R</kbd></button><button data-act="board">Back to board <kbd>B</kbd></button></div>`;
@@ -445,7 +463,7 @@ function renderAction() {
   } else if (s.phase === 'dd_clue') {
     const q = clueAt(s.cur.r, s.cur.c, s.cur.i), p = P(s.dd.playerId);
     h = `<h2>Daily Double: ${esc(p?.name)} for ${fmt(s.dd.wager)}</h2>${clueBlock(q, null, R().categories[s.cur.c].name)}
-      <div class="acts"><button class="big good" data-act="correct" ${s.cur.done ? 'disabled' : ''}>Correct <kbd>C</kbd></button><button class="big bad" data-act="wrong" ${s.cur.done ? 'disabled' : ''}>Incorrect <kbd>X</kbd></button></div>
+      <div class="acts">${correctBtns(q, !s.cur.done)}<button class="big bad" data-act="wrong" ${s.cur.done ? 'disabled' : ''}>Incorrect <kbd>X</kbd></button></div>
       <div class="acts"><button data-act="reveal" ${s.showAnswer ? 'disabled' : ''}>Reveal answer <kbd>R</kbd></button><button data-act="board">Back to board <kbd>B</kbd></button></div>`;
   } else if (s.phase === 'final_cat') {
     const f = s.fin, F = H.game.data.final;
@@ -465,11 +483,11 @@ function renderAction() {
       <div class="acts"><button class="big primary" data-act="flock">Lock responses (Enter)</button></div>`;
   } else if (s.phase === 'final_judge') {
     const f = s.fin, F = H.game.data.final, pid = f.order[f.idx];
-    h = `<h2>Final Jeopardy: reveal</h2><div class="answer"><small>Correct response</small>${esc(F.answer)}</div>
-      <table class="t"><tr><th>Player</th><th>Response</th><th>Wager</th><th>Result</th></tr>${f.order.map((id, n) => `<tr class="${n === f.idx ? 'cur-row' : ''}"><td>${esc(P(id)?.name)}</td><td>${esc(f.answers[id] || '(blank)')}</td><td>${fmt(f.wagers[id] || 0)}</td><td>${id in f.judged ? (f.judged[id] ? 'correct' : 'wrong') : ''}</td></tr>`).join('')}</table>`;
+    h = `<h2>Final Jeopardy: reveal</h2><div class="answer"><small>Correct response</small>${esc(F.answer)}${altLine(F)}</div>
+      <table class="t"><tr><th>Player</th><th>Response</th><th>Wager</th><th>Result</th></tr>${f.order.map((id, n) => `<tr class="${n === f.idx ? 'cur-row' : ''}"><td>${esc(P(id)?.name)}</td><td>${esc(f.answers[id] || '(blank)')}</td><td>${fmt(f.wagers[id] || 0)}</td><td>${id in f.judged ? (f.judged[id] ? 'correct' + ((f.mults || {})[id] > 1 || (f.mults || {})[id] < 1 ? ' x' + f.mults[id] : '') : 'wrong') : ''}</td></tr>`).join('')}</table>`;
     if (pid) h += `<p>Now: <b>${esc(P(pid)?.name)}</b> (${['name shown', 'response shown', 'judged'][f.stage]})</p>
       <div class="acts">${f.stage === 0 ? `<button class="big primary" data-act="fstep">Show their response (Enter)</button>` : ''}
-      ${f.stage === 1 ? `<button class="big good" data-act="correct">Correct <kbd>C</kbd></button><button class="big bad" data-act="wrong">Incorrect <kbd>X</kbd></button>` : ''}
+      ${f.stage === 1 ? `${correctBtns(F, true)}<button class="big bad" data-act="wrong">Incorrect <kbd>X</kbd></button>` : ''}
       ${f.stage === 2 ? `<button class="big primary" data-act="fstep">${f.idx + 1 < f.order.length ? 'Next player' : 'Done'} (Enter)</button>` : ''}</div>`;
     else h += `<p>All responses revealed.</p>`;
     h += `<div class="acts"><button data-act="reveal">${s.showAnswer ? 'Hide' : 'Show'} correct response on board <kbd>R</kbd></button><button class="primary" data-act="end">Final standings</button></div>`;
@@ -511,6 +529,7 @@ document.addEventListener('click', e => {
   switch (d.act) {
     case 'arm': return arm();
     case 'correct': return judge(true);
+    case 'correctAlt': return judge(true, true);
     case 'wrong': return judge(false);
     case 'reveal': return reveal();
     case 'board': return toBoard();
@@ -533,7 +552,7 @@ document.addEventListener('keydown', e => {
   const s = S(), k = e.key.toLowerCase();
   const act = {
     ' ': () => s.phase === 'clue' ? arm() : null,
-    c: () => judge(true), x: () => judge(false), r: () => reveal(), b: () => toBoard(), escape: () => toBoard(), z: () => undo(),
+    c: () => judge(true), v: () => judge(true, true), x: () => judge(false), r: () => reveal(), b: () => toBoard(), escape: () => toBoard(), z: () => undo(),
     p: () => media('toggle'),
     enter: () => ({
       board: () => roundDone() && (s.round >= H.game.data.rounds.length - 1 ? goFinal() : setRound(s.round + 1)),

@@ -98,22 +98,26 @@ function renderRound() {
     <button class="sm bad" data-t="delround" ${E.game.data.rounds.length < 2 ? 'disabled' : ''}>Delete round</button>`;
   $('#roundName').oninput = e => { r.name = e.target.value; changed(); renderTabs(); };
   let h = `<div class="grid" style="grid-template-columns:repeat(${cats.length}, minmax(110px,1fr))">`;
-  h += cats.map((c, ci) => `<input class="cat" data-cat="${ci}" value="${esc(c.name)}" placeholder="Category ${ci + 1}">`).join('');
+  h += cats.map((c, ci) => `<div class="cathead ${E.sel && E.sel.cat === ci ? 'sel' : ''}"><input class="cat" data-cat="${ci}" value="${esc(c.name)}" placeholder="Category ${ci + 1}">
+    <button class="catimg" data-catimg="${ci}" title="Category image">${c.image ? `<img data-thumb="${esc(c.image.file)}" alt="">` : 'Image'}</button></div>`).join('');
   for (let i = 0; i < rows; i++) cats.forEach((c, ci) => {
     const q = c.clues[i]; if (!q) { h += '<div></div>'; return; }
     const empty = !q.clue && !q.media, incomplete = (q.clue || q.media) && !q.answer;
     const sel = E.sel && E.sel.c === ci && E.sel.i === i;
     h += `<div class="cell ${sel ? 'sel' : ''} ${empty ? 'empty' : ''} ${incomplete ? 'warn' : ''}" data-c="${ci}" data-i="${i}" title="${incomplete ? 'Missing answer' : ''}">
       <div class="v">${JP.fmt(+q.value || 0)}</div><div class="s">${esc(q.clue)}</div>
-      <div class="b">${q.media ? `<span>${q.media.type}</span>` : ''}${q.dd ? '<span class="dd">DD</span>' : ''}</div></div>`;
+      <div class="b">${q.media ? `<span>${q.media.type}</span>` : ''}${JP.hasAlt(q) ? `<span>alt x${JP.altMult(q)}</span>` : ''}${q.dd ? '<span class="dd">DD</span>' : ''}</div></div>`;
   });
   $('#gridWrap').innerHTML = h + '</div>';
+  JP.$$('img[data-thumb]').forEach(async im => { im.src = await mediaUrl(im.dataset.thumb); });
 }
 $('#gridWrap').addEventListener('input', e => {
   if (e.target.dataset.cat === undefined) return;
   E.game.data.rounds[E.tab].categories[+e.target.dataset.cat].name = e.target.value; changed();
 });
 $('#gridWrap').addEventListener('click', e => {
+  const ib = e.target.closest('[data-catimg]');
+  if (ib) { E.sel = { cat: +ib.dataset.catimg }; renderRound(); renderForm(); return; }
   const cell = e.target.closest('.cell'); if (!cell) return;
   E.sel = { c: +cell.dataset.c, i: +cell.dataset.i }; renderRound(); renderForm();
   setTimeout(() => $('#f_clue')?.focus(), 0);
@@ -140,7 +144,7 @@ $('#roundTools').addEventListener('click', e => {
 /* ---------------- clue form ---------------- */
 function currentClue() {
   if (E.tab === 'final') return E.game.data.final;
-  if (!E.sel) return null;
+  if (!E.sel || E.sel.cat != null) return null;
   return E.game.data.rounds[E.tab].categories[E.sel.c]?.clues[E.sel.i] || null;
 }
 async function mediaUrl(file) {
@@ -148,7 +152,32 @@ async function mediaUrl(file) {
   const b = await JP.getMedia(E.game.id, file);
   return b ? (E.urls[file] = URL.createObjectURL(b)) : '';
 }
+async function renderCatForm(ci) {
+  const c = E.game.data.rounds[E.tab].categories[ci];
+  $('#form').innerHTML = `<h2>Category ${ci + 1}</h2>
+    <label>Name</label><input id="c_name" value="${esc(c.name)}">
+    <p class="help">With an image set, the board shows the image instead of the name. The name still appears on your host panel, so it is worth filling in.</p>
+    <label>Image</label>
+    <div class="row"><input type="file" id="c_file" accept="image/*" class="hidden"><button class="sm" id="c_pick">${c.image ? 'Replace' : 'Add'} image</button>
+      ${c.image ? `<span class="small mute grow">${esc(c.image.name || c.image.file)}</span><button class="sm bad" id="c_rm">Remove</button>` : ''}</div>
+    <div class="preview" id="c_prev"></div>
+    <p class="help">Wide images work best (the header cell is about 2:1). Transparent PNGs look good on the blue.</p>`;
+  $('#c_name').oninput = e => { c.name = e.target.value; changed(); const el = $(`input.cat[data-cat="${ci}"]`); if (el) el.value = c.name; };
+  $('#c_pick').onclick = () => $('#c_file').click();
+  $('#c_file').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    if (JP.mediaType(f.type || JP.guessMime(f.name)) !== 'image') return alert('Pick an image file.');
+    const ext = (f.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const file = 'c_' + JP.uid(8) + '.' + ext;
+    await JP.putMedia(E.game.id, file, f);
+    c.image = { file, type: 'image', name: f.name };
+    changed(); renderRound(); renderForm();
+  };
+  const rm = $('#c_rm'); if (rm) rm.onclick = () => { c.image = null; changed(); renderRound(); renderForm(); };
+  if (c.image) { const url = await mediaUrl(c.image.file); $('#c_prev').innerHTML = url ? `<img src="${url}" style="background:#0a14a0;padding:8px">` : '<p class="mute small">Image file missing.</p>'; }
+}
 async function renderForm() {
+  if (E.tab !== 'final' && E.sel && E.sel.cat != null) return renderCatForm(E.sel.cat);
   const q = currentClue(), fin = E.tab === 'final';
   if (!q) { $('#form').innerHTML = '<p class="mute">Click a clue on the board to edit it.</p><p class="help">Write the clue as the statement shown on the board, and the answer as the correct response that only you will see on the host panel. Media plays on the stream board; your players hear audio only if you share the board with audio on Discord.</p>'; return; }
   const cat = fin ? null : E.game.data.rounds[E.tab].categories[E.sel.c];
@@ -159,6 +188,8 @@ async function renderForm() {
              <label class="inline" style="margin-top:1.6em"><input type="checkbox" id="f_dd" ${q.dd ? 'checked' : ''}> Daily Double</label></div>`}
     <label>Clue (shown on the board)</label><textarea id="f_clue" rows="4">${esc(q.clue)}</textarea>
     <label>Correct response (host only)</label><input id="f_answer" value="${esc(q.answer)}">
+    <div class="row"><div class="grow"><label>Alternate response (optional)</label><input id="f_alt" value="${esc(q.altAnswer || '')}" placeholder="Also accepted, worth a different amount"></div>
+      <div style="width:6.5em"><label>Multiplier</label><input id="f_mult" type="number" step="0.1" min="0.1" value="${JP.altMult(q)}"></div></div>
     <label>Media (image, video or audio)</label>
     <div class="row"><input type="file" id="f_file" accept="image/*,video/*,audio/*" class="hidden">
       <button class="sm" id="f_pick">${q.media ? 'Replace' : 'Add'} media</button>
@@ -170,6 +201,8 @@ async function renderForm() {
   bind('f_value', el => q.value = +el.value || 0);
   bind('f_clue', el => q.clue = el.value);
   bind('f_answer', el => q.answer = el.value);
+  bind('f_alt', el => q.altAnswer = el.value);
+  bind('f_mult', el => q.altMult = +el.value > 0 ? +el.value : 1.5);
   const dd = $('#f_dd'); if (dd) dd.onchange = () => { q.dd = dd.checked; changed(); renderRound(); };
   $('#f_pick').onclick = () => $('#f_file').click();
   $('#f_file').onchange = async e => {
@@ -191,7 +224,7 @@ async function renderForm() {
   };
   if (!fin) {
     $('#f_next').onclick = () => step(1); $('#f_prevclue').onclick = () => step(-1);
-    $('#f_clear').onclick = () => { if (!confirm('Clear this clue?')) return; Object.assign(q, { clue: '', answer: '', media: null, dd: false }); changed(); renderRound(); renderForm(); };
+    $('#f_clear').onclick = () => { if (!confirm('Clear this clue?')) return; Object.assign(q, { clue: '', answer: '', altAnswer: '', altMult: 1.5, media: null, dd: false }); changed(); renderRound(); renderForm(); };
   }
   if (q.media) {
     const url = await mediaUrl(q.media.file), t = q.media.type;

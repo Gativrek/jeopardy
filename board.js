@@ -62,7 +62,7 @@ function build(s) {
   if (!s) { M.innerHTML = `<div class="idle"><div class="big">JEOPARDY</div><div class="sub">Waiting for the host...</div></div>`; return; }
   if (s.phase === 'board') return buildBoard(s);
   if (s.phase === 'dd_wager') { M.innerHTML = `<div class="card"><div class="dd">DAILY<br>DOUBLE</div><div class="sub" id="ddsub"></div></div>`; return; }
-  if (s.phase === 'clue' || s.phase === 'dd_clue') return buildClue(s, s.clue, `<span>${esc(s.clue.cat)}</span><span class="val">${s.clue.dd ? 'DAILY DOUBLE' : fmt(s.clue.value)}</span>`);
+  if (s.phase === 'clue' || s.phase === 'dd_clue') return buildClue(s, s.clue, `${s.clue.catImage ? `<img class="hcat" data-file="${esc(s.clue.catImage)}" alt="">` : `<span>${esc(s.clue.cat)}</span>`}<span class="val">${s.clue.dd ? 'DAILY DOUBLE' : fmt(s.clue.value)}</span>`);
   if (s.phase === 'final_cat') { M.innerHTML = `<div class="card"><div class="big">FINAL JEOPARDY</div><div class="fcat" id="fcatT"></div><div class="sub" id="fsub"></div></div>`; $('#fcatT').textContent = s.final.category; return; }
   if (s.phase === 'final_clue') return buildClue(s, s.final.clue, `<span>FINAL JEOPARDY</span><span class="val">${esc(s.final.category)}</span>`);
   if (s.phase === 'final_judge') { M.innerHTML = `<div class="card"><div class="head">FINAL JEOPARDY &middot; ${esc(s.final.category)}</div><div class="jname" id="jn"></div><div class="jresp" id="jr"></div><div class="jwager" id="jw"></div><div class="ans hidden" id="ans"></div></div>`; return; }
@@ -76,14 +76,20 @@ function buildBoard(s) {
   const g = document.createElement('div'); g.className = 'grid';
   g.style.gridTemplateColumns = `repeat(${n}, 1fr)`; g.style.gridTemplateRows = `1.3fr repeat(${rows}, 1fr)`;
   const cellH = (852 - 20 - 10 * rows) / (rows + 1.3);
-  let h = s.cats.map(c => `<div class="cat"><span>${esc(c)}</span></div>`).join('');
+  const imgs = s.catImages || [];
+  let h = s.cats.map((c, i) => imgs[i] ? `<div class="cat catimg"><img data-file="${esc(imgs[i])}" alt=""></div>` : `<div class="cat"><span>${esc(c)}</span></div>`).join('');
   for (let i = 0; i < rows; i++) for (let c = 0; c < n; c++) {
     const x = s.grid[c][i];
     h += x ? `<div class="v ${x.used ? 'used' : ''}" style="font-size:${Math.min(96, cellH * .62, 1700 / n / 3.2)}px">${fmt(x.v)}</div>` : '<div></div>';
   }
   g.innerHTML = h;
   $('#main').replaceChildren(g);
-  g.querySelectorAll('.cat').forEach(el => fitText(el, Math.min(48, 1800 / n / 5), 16));
+  g.querySelectorAll('.cat:not(.catimg)').forEach(el => fitText(el, Math.min(48, 1800 / n / 5), 16));
+  loadImgs(g, s.gameId);
+}
+// fill <img data-file> from the game's stored media
+function loadImgs(root, gameId) {
+  root.querySelectorAll('img[data-file]').forEach(async im => { const u = await mediaUrl(gameId, im.dataset.file); if (u) im.src = u; });
 }
 function buildClue(s, clue, head) {
   const m = clue.media, text = clue.text || '';
@@ -96,6 +102,7 @@ function buildClue(s, clue, head) {
     <div class="ans hidden" id="ans"></div>
     <div class="who hidden" id="who"></div>
     <div class="timer hidden" id="tbar"><i></i></div></div>`;
+  loadImgs(M, s.gameId);
   const t = $('#ctext'); t.textContent = text;
   t.style.height = m ? (text ? '190px' : '0px') : '640px';
   if (text) fitText(t, m ? 60 : 92, 24);
@@ -125,7 +132,13 @@ function update(s) {
   if (card) {
     card.classList.toggle('armed', !!s.buzz?.armed && s.phase === 'clue');
     const ans = s.phase === 'final_clue' ? s.final.answer : s.clue?.answer;
-    const a = $('#ans'); if (a) { a.classList.toggle('hidden', !ans); if (ans && a.textContent !== ans) a.textContent = ans; }
+    const alt = s.phase === 'final_clue' ? s.final.alt : s.clue?.alt;
+    const a = $('#ans');
+    if (a) {
+      a.classList.toggle('hidden', !ans);
+      const html = ans ? esc(ans) + (alt ? `<div class="alt">or ${esc(alt.text)} <b>(x${alt.mult})</b></div>` : '') : '';
+      if (a.innerHTML !== html) a.innerHTML = html;
+    }
     const who = $('#who'), name = s.phase === 'clue' ? s.buzz.winnerName : s.phase === 'dd_clue' ? s.dd?.name : null;
     if (who) { who.classList.toggle('hidden', !name || !!ans); who.textContent = name || ''; }
   }
@@ -135,8 +148,9 @@ function update(s) {
     const r = s.final.reveal || {};
     $('#jn').textContent = r.done ? 'All responses in' : r.name || '';
     $('#jr').textContent = r.answer == null ? '' : (r.answer || '(no response)');
-    $('#jw').innerHTML = r.wager == null ? '' : `<span class="${r.correct ? 'ok' : 'bad'}">${r.correct ? 'Correct' : 'Incorrect'}</span> &middot; wagered ${fmt(r.wager)}`;
-    const a = $('#ans'); a.classList.toggle('hidden', !s.final.answer); a.textContent = s.final.answer ? 'Correct response: ' + s.final.answer : '';
+    $('#jw').innerHTML = r.wager == null ? '' : `<span class="${r.correct ? 'ok' : 'bad'}">${r.correct ? 'Correct' + (r.mult && r.mult !== 1 ? ' x' + r.mult : '') : 'Incorrect'}</span> &middot; wagered ${fmt(r.wager)}`;
+    const a = $('#ans'); a.classList.toggle('hidden', !s.final.answer);
+    a.innerHTML = s.final.answer ? 'Correct response: ' + esc(s.final.answer) + (s.final.alt ? `<div class="alt">or ${esc(s.final.alt.text)} <b>(x${s.final.alt.mult})</b></div>` : '') : '';
   }
 }
 function renderScores(s) {
