@@ -64,7 +64,7 @@ function openClue(c, i) {
     s.dd = { playerId: P(s.controlId) ? s.controlId : lowestId(), wager: null };
   } else if (q.allplay) {
     s.phase = 'ap_wager';
-    s.ap = { wagers: {}, answers: {}, judged: {}, mults: {}, deltas: {}, open: 'wager', showResults: false, forced: !!q.apForceMax };
+    s.ap = { wagers: {}, answers: {}, judged: {}, mults: {}, deltas: {}, open: 'wager', showResults: false, forced: !!q.apForceMax, ready: {} };
     if (q.apForceMax) s.players.forEach(p => s.ap.wagers[p.id] = s.cur.value);   // everyone plays for the full value
   } else s.phase = 'clue';
   commit();
@@ -357,6 +357,7 @@ function onMsg(conn, m) {
   if (m.t === 'buzz') return onBuzz(pid, m);
   if (m.t === 'wager') { if (S().phase === 'dd_wager') setDDWager(pid, m.amount); else if (S().phase === 'ap_wager') setAPWager(pid, m.amount); else if (S().fin?.open === 'wager') setFinalWager(pid, m.amount); return; }
   if (m.t === 'finalImage') { onFinalImage(pid, m); return; }
+  if (m.t === 'ready') { const a = S().ap; if (S().phase === 'ap_wager' && a && a.forced) { a.ready = a.ready || {}; a.ready[pid] = true; commit(); } return; }
   if (m.t === 'final') {
     const a = S().ap;
     if (S().phase === 'ap_clue' && a && a.open === 'answer' && (a.wagers[pid] || 0) > 0) { a.answers[pid] = String(m.text || '').slice(0, 200); save(); renderHost(); return; }
@@ -404,7 +405,11 @@ function viewFor(pid) {
   }
   if (s.phase.startsWith('ap_') && s.ap) {
     const a = s.ap, w = a.wagers[pid], cat = R().categories[s.cur.c].name;
-    if (s.phase === 'ap_wager' && a.forced) v.msg = `Everyone plays for ${fmt(apMax())}. No wager needed: get ready!`;
+    if (s.phase === 'ap_wager' && a.forced) {
+      const rd = !!(a.ready || {})[pid];
+      v.apReady = { done: rd };
+      v.msg = rd ? `Ready! Everyone plays for ${fmt(apMax())}.` : `Everyone plays for ${fmt(apMax())}. Tap the button when you're ready.`;
+    }
     else if (s.phase === 'ap_wager') {
       v.req = { kind: 'wager', ctx: 'ap', min: 0, max: apMax(), value: w ?? null, title: 'Everyone plays', category: cat, allowSkip: true };
       v.msg = `Everyone plays! Wager up to ${fmt(apMax())}, or sit this one out.`;
@@ -461,13 +466,13 @@ function boardState() {
   if (s.phase.startsWith('ap_') && s.ap) {
     const a = s.ap, ins = apIn();
     bs.ap = {
-      max: apMax(), forced: !!a.forced, wagersIn: Object.keys(a.wagers).length, playing: ins.length, total: s.players.length, showResults: a.showResults,
+      max: apMax(), forced: !!a.forced, ready: s.players.filter(p => (a.ready || {})[p.id]).length, wagersIn: Object.keys(a.wagers).length, playing: ins.length, total: s.players.length, showResults: a.showResults,
       results: a.showResults ? ins.map(id => ({ name: P(id)?.name || '', answer: a.answers[id] || '', delta: id in a.deltas ? a.deltas[id] : null })) : null
     };
   }
   if (s.phase === 'lobby') {
     const q = JP.peerQuery(); q.set('room', s.room);
-    bs.lobby = { room: s.room, site: new URL('play.html', location.href).href.replace(/^https?:\/\//, ''), link: s.settings.lobbyQR ? joinLink() : null };
+    bs.lobby = { music: H.game.data.lobbyMusic || null, room: s.room, site: new URL('play.html', location.href).href.replace(/^https?:\/\//, ''), link: s.settings.lobbyQR ? joinLink() : null };
   }
   if (s.phase === 'end') bs.standings = [...s.players].sort((a, b) => b.score - a.score).map(({ name, score }) => ({ name, score }));
   return bs;
@@ -545,7 +550,9 @@ function renderAction() {
   if (s.phase === 'lobby') {
     h = `<h2>Home screen</h2><p>The board is showing the home screen with the room code${s.settings.lobbyQR ? ' and a QR code to join' : ''}.</p>
       <p>${s.players.length} player${s.players.length === 1 ? '' : 's'} joined${s.players.length ? ': ' + s.players.map(p => esc(p.name)).join(', ') : ''}.</p>
-      <div class="acts"><button class="big primary" data-act="start">Start ${esc(R().name)} (Enter)</button></div>
+      <div class="acts"><button class="big primary" data-act="start">Start ${esc(R().name)} (Enter)</button>
+        <button data-act="qr">${s.settings.lobbyQR ? 'Hide' : 'Show'} QR code</button></div>
+      ${H.game.data.lobbyMusic ? `<div class="row small" style="margin-top:.6rem"><span class="mute">Music: ${esc(H.game.data.lobbyMusic.name || H.game.data.lobbyMusic.file)}</span><button class="sm" data-media="play">Play</button><button class="sm" data-media="pause">Pause</button><button class="sm" data-media="restart">Restart</button></div>` : '<p class="help">Add home screen music in the editor (Home screen tab).</p>'}
       <p class="help">You can come back here between rounds with the Home button.</p>`;
   } else if (s.phase === 'board') {
     const done = roundDone(), last = s.round >= H.game.data.rounds.length - 1;
@@ -619,6 +626,7 @@ function renderAction() {
   } else if (s.phase === 'ap_wager') {
     const a = s.ap;
     if (a.forced) h = `<h2>Everyone plays: ${esc(R().categories[s.cur.c].name)}</h2><p>Every player plays for the full <b>${fmt(apMax())}</b>: right adds it, wrong subtracts it.</p>
+      <p><b>${s.players.filter(p => (a.ready || {})[p.id]).length} of ${s.players.length} ready</b>${s.players.length ? ': ' + s.players.map(p => `${esc(p.name)} ${(a.ready || {})[p.id] ? '<span style="color:var(--good)">ready</span>' : '<span class="mute">waiting</span>'}`).join(', ') : ''}</p>
       <div class="acts"><button class="big primary" data-act="apclue">Show clue (Enter)</button><button data-act="board">Back to board</button></div>`;
     else h = `<h2>Everyone plays: ${esc(R().categories[s.cur.c].name)}</h2><p>Each player wagers $0 to ${fmt(apMax())} on their phone. The board only shows how many are in.</p>
       <table class="t"><tr><th>Player</th><th>Score</th><th>Wager</th></tr>${s.players.map(p => `<tr><td>${esc(p.name)}</td><td>${fmt(p.score)}</td>
@@ -698,6 +706,7 @@ document.addEventListener('click', e => {
     case 'fstep': return finalStep();
     case 'end': return endGame();
     case 'apclue': return apShowClue();
+    case 'qr': s.settings.lobbyQR = !s.settings.lobbyQR; localStorage.setItem(SET_KEY, JSON.stringify(s.settings)); return commit();
     case 'start': if (s.phase === 'lobby') { s.phase = 'board'; commit(); } return;
     case 'lobby': if (s.phase === 'board') { s.phase = 'lobby'; commit(); } else toast('Go back to the board first'); return;
     case 'fpts': return finalPoints($('#fpts').value);

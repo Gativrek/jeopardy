@@ -108,6 +108,7 @@ JP.mediaRefs = data => {
   const s = new Set();
   data.rounds.forEach(r => r.categories.forEach(c => { if (c.image) s.add(c.image.file); c.clues.forEach(q => ['media', 'music', 'answerMedia'].forEach(k => q[k] && s.add(q[k].file))); }));
   ['media', 'music', 'answerMedia'].forEach(k => data.final[k] && s.add(data.final[k].file));
+  if (data.lobbyMusic) s.add(data.lobbyMusic.file);
   return s;
 };
 // Points for a correct answer: the alternate answer scales by its multiplier.
@@ -117,6 +118,7 @@ JP.roundMax = round => Math.max(0, ...round.categories.flatMap(c => c.clues.map(
 JP.normalize = data => {
   if (!data || !Array.isArray(data.rounds)) throw new Error('Not a game file (missing "rounds")');
   data.title = data.title || 'Untitled game';
+  data.lobbyMusic = data.lobbyMusic || null;
   data.rounds.forEach(r => {
     r.name = r.name || 'Round';
     r.categories = r.categories || [];

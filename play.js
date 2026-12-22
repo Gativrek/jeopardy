@@ -74,6 +74,7 @@ function onData(m) {
 /* ---------------- buzzing ---------------- */
 function press() {
   const v = C.view; if (!v || !C.connected) return;
+  if (v.apReady) { if (!v.apReady.done) { C.conn.send({ t: 'ready' }); if (navigator.vibrate) navigator.vibrate(30); } return; }
   const b = v.buzz, now = performance.now();
   if (!b.open || b.winner || b.excluded) return;
   if (!b.armed) { C.lockedUntil = now + (v.lockout || 0); flash('locked'); return; }
@@ -102,13 +103,14 @@ function render() {
   const sc = $('#score'); sc.textContent = fmt(v.me.score); sc.className = 'score' + (v.me.score < 0 ? ' neg' : '');
   $('#msg').textContent = v.msg || '';
   renderButton(v);
-  $('#buzz').classList.toggle('hidden', !!v.req || v.phase.startsWith('final') || v.phase.startsWith('ap_') || v.phase === 'end');
+  $('#buzz').classList.toggle('hidden', !v.apReady && (!!v.req || v.phase.startsWith('final') || v.phase.startsWith('ap_') || v.phase === 'end'));
   renderReq(v);
   $('#board').innerHTML = [...v.players].sort((a, b) => b.score - a.score).map(p => `<div class="${p.id === v.me.id ? 'meRow' : ''}"><span>${p.id === v.controlId ? '&#9656; ' : ''}${esc(p.name)}${p.connected ? '' : ' <span class="mute status">(offline)</span>'}</span><b>${fmt(p.score)}</b></div>`).join('');
 }
 function setBtn(cls, html) { const el = $('#buzz'); if (el.className !== cls) el.className = cls; if (el.innerHTML !== html) el.innerHTML = html; }
 function renderButton(v) {
   const b = v.buzz;
+  if (v.apReady) return setBtn(v.apReady.done ? 'won' : 'armed', v.apReady.done ? 'READY!<small>Waiting for the host</small>' : "I'M READY<small>Tap when you're ready</small>");
   if (v.phase !== 'clue') return setBtn('', v.phase === 'board' ? 'WAIT<small>Next clue soon</small>' : v.phase === 'dd_clue' || v.phase === 'dd_wager' ? 'DAILY DOUBLE<small>Not your turn to buzz</small>' : 'WAIT');
   if (b.winner) return setBtn(b.winner === v.me.id ? 'won' : 'lost', b.winner === v.me.id ? "YOU'RE IN!<small>Answer out loud</small>" : esc(b.winnerName || 'Someone') + '<small>buzzed in</small>');
   if (b.excluded) return setBtn('excluded', 'LOCKED OUT<small>You already answered this one</small>');

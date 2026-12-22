@@ -13,7 +13,7 @@ addEventListener('resize', fit); fit();
 
 /* ---------- sound ---------- */
 let AC = null;
-$('#gate').onclick = () => { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); $('#gate').remove(); if (B.list.length && B.s?.autoplay) playAll(); };
+$('#gate').onclick = () => { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); $('#gate').remove(); if (B.list.length && (B.s?.autoplay || B.s?.phase === 'lobby')) playAll(); };
 function tone(f, t0, dur, type = 'sine', vol = .15) {
   const o = AC.createOscillator(), g = AC.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t0);
@@ -56,7 +56,18 @@ async function mediaUrl(gameId, file) {
 }
 // every playing element (clue media, music track, response media) answers the host's play/pause buttons
 B.list = [];
-function stopMedia() { B.list.forEach(el => { try { el.pause(); } catch {} }); B.list = []; B.media = null; }
+function stopMedia(keepLobby) {
+  B.list.forEach(el => {
+    if (el === B.lobbyAudio) { if (!keepLobby) fadeOut(el); return; }
+    try { el.pause(); } catch {}
+  });
+  B.list = []; B.media = null;
+  if (!keepLobby) B.lobbyAudio = null;
+}
+function fadeOut(el) {
+  const v0 = el.volume, t0 = performance.now();
+  (function step(now) { const k = Math.min(1, 1 - (now - t0) / 1200); if (k <= 0) { el.pause(); el.volume = v0; return; } el.volume = v0 * k; requestAnimationFrame(step); })(t0);
+}
 function playAll() { B.list.forEach(el => el.play().catch(() => {})); }
 // <img>, <video> or an equalizer + hidden <audio> for one media item
 async function mediaEl(gameId, m, opts = {}) {
@@ -94,7 +105,7 @@ function viewId(s) {
 }
 function build(s) {
   const M = $('#main');
-  stopMedia();
+  stopMedia(s && s.phase === 'lobby');
   if (!s) { M.innerHTML = `<div class="idle"><div class="big">JEOPARDY</div><div class="sub">Waiting for the host...</div></div>`; return; }
   if (s.phase !== 'board') $('#splash').innerHTML = '';   // never leave a round title over a clue
   if (s.phase === 'board') return buildBoard(s);
@@ -189,6 +200,19 @@ function buildLobby(s) {
     <div class="lcount" id="lcount"></div></div>`;
   $('#ltitle').textContent = s.title || 'Jeopardy';
   fitText($('#ltitle'), 150, 60);
+  lobbyMusic(s);
+}
+// home screen music: keeps playing when the home screen redraws (e.g. QR toggled), fades out when a round starts
+async function lobbyMusic(s) {
+  const m = s.lobby && s.lobby.music;
+  if (!m) { if (B.lobbyAudio) { fadeOut(B.lobbyAudio); B.lobbyAudio = null; } return; }
+  if (!B.lobbyAudio || B.lobbyFile !== m.file) {
+    if (B.lobbyAudio) B.lobbyAudio.pause();
+    const u = await mediaUrl(s.gameId, m.file); if (!u || B.s?.phase !== 'lobby') return;
+    B.lobbyAudio = new Audio(u); B.lobbyAudio.loop = m.loop !== false; B.lobbyFile = m.file;
+    B.lobbyAudio.play().catch(() => {});
+  }
+  if (!B.list.includes(B.lobbyAudio)) B.list.push(B.lobbyAudio);
 }
 function buildBoard(s) {
   const n = s.cats.length, rows = Math.max(0, ...s.grid.map(c => c.length));
@@ -259,7 +283,7 @@ function update(s) {
     const who = $('#who'), name = s.phase === 'clue' ? s.buzz.winnerName : s.phase === 'dd_clue' ? s.dd?.name : null;
     if (who) { who.classList.toggle('hidden', !name || !!ans); who.textContent = name || ''; }
   }
-  if (s.phase === 'ap_wager') $('#apsub').textContent = s.ap.forced ? '' : `${s.ap.playing} of ${s.ap.total} in`;
+  if (s.phase === 'ap_wager') $('#apsub').textContent = s.ap.forced ? `${s.ap.ready} of ${s.ap.total} ready` : `${s.ap.playing} of ${s.ap.total} in`;
   if (s.phase === 'lobby') { const n = s.players.length; $('#lcount').textContent = n ? `${n} player${n === 1 ? '' : 's'} in` : 'Waiting for players...'; }
   const ar = $('#apres');
   if (ar) {

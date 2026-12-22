@@ -70,7 +70,7 @@ function render() { renderTabs(); renderRound(); renderForm(); }
 
 function renderTabs() {
   const d = E.game.data;
-  $('#tabs').innerHTML = d.rounds.map((r, i) => `<button class="${E.tab === i ? 'on' : ''}" data-tab="${i}">${esc(r.name || 'Round ' + (i + 1))}</button>`).join('')
+  $('#tabs').innerHTML = `<button class="${E.tab === 'home' ? 'on' : ''}" data-tab="home">Home screen</button>` + d.rounds.map((r, i) => `<button class="${E.tab === i ? 'on' : ''}" data-tab="${i}">${esc(r.name || 'Round ' + (i + 1))}</button>`).join('')
     + `<button class="${E.tab === 'final' ? 'on' : ''}" data-tab="final">Final Jeopardy</button><button data-addround>+ Round</button>`;
 }
 $('#tabs').addEventListener('click', e => {
@@ -81,11 +81,12 @@ $('#tabs').addEventListener('click', e => {
     d.rounds.push(JP.newRound('Round ' + (d.rounds.length + 1), base, last?.categories.length || 6, last?.categories[0]?.clues.length || 5));
     E.tab = d.rounds.length - 1; E.sel = null; changed(); return render();
   }
-  E.tab = b.dataset.tab === 'final' ? 'final' : +b.dataset.tab; E.sel = null; render();
+  E.tab = ['final', 'home'].includes(b.dataset.tab) ? b.dataset.tab : +b.dataset.tab; E.sel = null; render();
 });
 
 function renderRound() {
   if (E.tab === 'final') { $('#roundTools').innerHTML = ''; $('#gridWrap').innerHTML = '<p class="mute">Final Jeopardy is a single clue. Edit it on the right.</p>'; return; }
+  if (E.tab === 'home') { $('#roundTools').innerHTML = ''; $('#gridWrap').innerHTML = '<p class="mute">The home screen shows the game title, the room code and (optionally) a QR code to join. Set its music on the right.</p>'; return; }
   const r = E.game.data.rounds[E.tab], cats = r.categories, rows = Math.max(0, ...cats.map(c => c.clues.length));
   const ddCount = cats.reduce((n, c) => n + c.clues.filter(q => q.dd).length, 0);
   $('#roundTools').innerHTML = `
@@ -144,6 +145,7 @@ $('#roundTools').addEventListener('click', e => {
 /* ---------------- clue form ---------------- */
 function currentClue() {
   if (E.tab === 'final') return E.game.data.final;
+  if (E.tab === 'home') return null;
   if (!E.sel || E.sel.cat != null) return null;
   return E.game.data.rounds[E.tab].categories[E.sel.c]?.clues[E.sel.i] || null;
 }
@@ -151,6 +153,14 @@ async function mediaUrl(file) {
   if (E.urls[file]) return E.urls[file];
   const b = await JP.getMedia(E.game.id, file);
   return b ? (E.urls[file] = URL.createObjectURL(b)) : '';
+}
+async function renderHomeForm() {
+  const d = E.game.data;
+  $('#form').innerHTML = `<h2>Home screen</h2>
+    ${mediaHTML(d, 'lobbyMusic', 'Music (loops while the home screen is up, fades out when you start a round)', 'audio/*')}
+    <p class="help">The QR code is switched on and off from the host panel.</p>`;
+  bindMedia(d, 'lobbyMusic');
+  if (d.lobbyMusic) { const url = await mediaUrl(d.lobbyMusic.file); const box = $('#prev_lobbyMusic'); if (box) box.innerHTML = url ? `<audio src="${url}" controls></audio>` : '<p class="mute small">Media file missing.</p>'; }
 }
 async function renderCatForm(ci) {
   const c = E.game.data.rounds[E.tab].categories[ci];
@@ -177,6 +187,7 @@ async function renderCatForm(ci) {
   if (c.image) { const url = await mediaUrl(c.image.file); $('#c_prev').innerHTML = url ? `<img src="${url}" style="background:#0a14a0;padding:8px">` : '<p class="mute small">Image file missing.</p>'; }
 }
 async function renderForm() {
+  if (E.tab === 'home') return renderHomeForm();
   if (E.tab !== 'final' && E.sel && E.sel.cat != null) return renderCatForm(E.sel.cat);
   const q = currentClue(), fin = E.tab === 'final';
   if (!q) { $('#form').innerHTML = '<p class="mute">Click a clue on the board to edit it.</p><p class="help">Write the clue as the statement shown on the board, and the answer as the correct response that only you will see on the host panel. Media plays on the stream board; your players hear audio only if you share the board with audio on Discord.</p>'; return; }
@@ -247,12 +258,13 @@ function bindMedia(q, k) {
     const f = e.target.files[0]; if (!f) return;
     const type = JP.mediaType(f.type || JP.guessMime(f.name));
     if (!type) return alert('That file is not an image, video or audio file.');
-    if (k === 'music' && type !== 'audio') return alert('Music has to be an audio file (mp3, ogg, wav, m4a...).');
+    if ((k === 'music' || k === 'lobbyMusic') && type !== 'audio') return alert('Music has to be an audio file (mp3, ogg, wav, m4a...).');
     if (f.size > 150e6 && !confirm(`This file is ${(f.size / 1e6).toFixed(0)} MB. Large files make the .zip big. Use it anyway?`)) return;
     const ext = (f.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
     const file = 'm_' + JP.uid(8) + '.' + ext;
     await JP.putMedia(E.game.id, file, f);
     q[k] = { file, type, name: f.name };
+    if (k === 'lobbyMusic') q[k].loop = true;
     changed(); renderRound(); renderForm();
   };
   const rm = $('#rm_' + k); if (rm) rm.onclick = () => { q[k] = null; changed(); renderRound(); renderForm(); };
